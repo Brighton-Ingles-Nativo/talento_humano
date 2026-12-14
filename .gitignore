@@ -1,0 +1,23 @@
+# Dependencies and package-manager cache
+node_modules/
+.pnpm-store/
+
+# Nuxt output
+.nuxt/
+.output/
+.data/
+dist/
+
+# Generated Prisma client
+server/generated/prisma/
+
+# Local configuration and PostgreSQL data
+.env
+.env.*
+!.env.example
+.local/
+
+# Logs and operating-system files
+*.log
+.DS_Store
+coverage/
