@@ -24,7 +24,10 @@ const preview = { branches, openings: [
 
 <template>
   <main class="mx-auto max-w-7xl space-y-6 p-4 sm:p-8">
-    <UiBadge variant="outline">Vista previa · Datos ficticios · Los cambios se descartan al recargar</UiBadge>
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <UiBadge variant="outline" class="whitespace-normal">Vista previa · Datos ficticios · Los cambios se descartan al recargar</UiBadge>
+      <AppThemeMenu />
+    </header>
     <RecruitmentOpenings company-id="demo" :preview="preview" />
   </main>
 </template>

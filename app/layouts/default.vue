@@ -26,6 +26,7 @@ const title = computed(() => typeof route.meta.title === 'string' ? route.meta.t
               </UiBreadcrumbList>
             </UiBreadcrumb>
           </div>
+          <div class="ml-auto pr-4"><AppThemeMenu /></div>
         </header>
         <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 pt-0">
           <slot />

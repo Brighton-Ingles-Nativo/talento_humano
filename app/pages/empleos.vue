@@ -6,7 +6,10 @@ const { data, error } = await useFetch('/api/jobs')
 
 <template>
   <main class="mx-auto max-w-3xl space-y-5 px-5 py-12">
-    <h1 class="text-3xl font-semibold">Ofertas laborales</h1>
+    <header class="flex items-center justify-between gap-3">
+      <h1 class="text-3xl font-semibold">Ofertas laborales</h1>
+      <AppThemeMenu />
+    </header>
     <p v-if="error" role="alert">No se pudieron cargar las ofertas.</p>
     <p v-else-if="!data?.length">Por ahora no hay convocatorias abiertas.</p>
     <UiCard v-for="job in data" :key="job.id" class="wrap-anywhere">
