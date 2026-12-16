@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2Icon, LayoutDashboardIcon, UsersRoundIcon } from '@lucide/vue'
+import { BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UsersRoundIcon } from '@lucide/vue'
 import NavMain from '~/components/sidebar/NavMain.vue'
 import NavUser from '~/components/sidebar/NavUser.vue'
 import TeamSwitcher from '~/components/sidebar/TeamSwitcher.vue'
@@ -32,6 +32,16 @@ watch(() => route.fullPath, () => setOpenMobile(false))
     </UiSidebarHeader>
     <UiSidebarContent>
       <NavMain :items="navigation" />
+      <UiSidebarGroup>
+        <UiSidebarGroupLabel>Selección de personal</UiSidebarGroupLabel>
+        <UiSidebarMenu>
+          <UiSidebarMenuItem>
+            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/convocatorias'" tooltip="Convocatorias">
+              <NuxtLink to="/seleccion/convocatorias"><BriefcaseIcon aria-hidden="true" /> Convocatorias</NuxtLink>
+            </UiSidebarMenuButton>
+          </UiSidebarMenuItem>
+        </UiSidebarMenu>
+      </UiSidebarGroup>
       <UiSidebarGroup>
         <UiSidebarGroupLabel>Administración</UiSidebarGroupLabel>
         <UiSidebarMenu>

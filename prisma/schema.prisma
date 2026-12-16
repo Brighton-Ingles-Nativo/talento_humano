@@ -35,6 +35,9 @@ model User {
   sessions      UserSession[]
 
   @@index([roleId])
+  openings      Opening[] @relation("Creator")
+  approvals     Opening[] @relation("Approver")
+
   @@map("users")
 }
 
@@ -91,7 +94,38 @@ model Branch {
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  openings   Opening[]
+
   @@unique([companyId, code])
   @@index([companyId, active])
   @@map("branches")
+}
+
+enum OpeningStatus {
+  PENDIENTE
+  APROBADA
+  PUBLICADA
+  CERRADA
+}
+
+model Opening {
+  id           String        @id @default(uuid()) @db.Uuid
+  branchId     String        @map("branch_id") @db.Uuid
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  title        String        @db.VarChar(150)
+  area         String        @db.VarChar(120)
+  vacancies    Int
+  requirements String
+  status       OpeningStatus @default(PENDIENTE)
+  creatorId    String        @map("creator_id") @db.Uuid
+  creator      User          @relation("Creator", fields: [creatorId], references: [id], onDelete: Restrict)
+  approverId   String?       @map("approver_id") @db.Uuid
+  approver     User?         @relation("Approver", fields: [approverId], references: [id], onDelete: Restrict)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  approvedAt   DateTime?     @map("approved_at") @db.Timestamptz(3)
+  publishedAt  DateTime?     @map("published_at") @db.Timestamptz(3)
+  closedAt     DateTime?     @map("closed_at") @db.Timestamptz(3)
+
+  @@index([branchId, status])
+  @@map("openings")
 }
