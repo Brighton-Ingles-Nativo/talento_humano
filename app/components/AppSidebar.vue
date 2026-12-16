@@ -40,6 +40,11 @@ watch(() => route.fullPath, () => setOpenMobile(false))
               <NuxtLink to="/seleccion/convocatorias"><BriefcaseIcon aria-hidden="true" /> Convocatorias</NuxtLink>
             </UiSidebarMenuButton>
           </UiSidebarMenuItem>
+          <UiSidebarMenuItem>
+            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/postulaciones'" tooltip="Postulaciones">
+              <NuxtLink to="/seleccion/postulaciones"><UsersRoundIcon aria-hidden="true" /> Postulaciones</NuxtLink>
+            </UiSidebarMenuButton>
+          </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>
       <UiSidebarGroup>

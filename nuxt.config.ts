@@ -15,7 +15,6 @@ export default defineNuxtConfig({
     strict: true,
   },
   runtimeConfig: {
-    profilePhotoDir: '.data/profile-photos',
     jwtSecret: '',
     jwtExpiresIn: '24h',
     jwtRememberExpiresIn: '30d',
@@ -31,6 +30,7 @@ export default defineNuxtConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '**/uploads/**'] } },
   },
   app: {
     head: {

@@ -21,7 +21,9 @@
     "db:validate": "prisma validate",
     "db:format": "prisma format",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy",
+    "db:resumes": "tsx scripts/migrate-resumes.ts",
+    "db:uploads": "tsx scripts/migrate-uploads.ts",
+    "db:deploy": "pnpm db:uploads && pnpm db:resumes && prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "db:start": "node scripts/postgres.mjs start",
@@ -33,6 +35,7 @@
     "test:auth-pages": "tsx --test tests/auth-pages.test.ts",
     "test:profile-photo": "tsx --test tests/profile-photo.test.ts",
     "test:companies": "tsx --test tests/companies.test.ts",
+    "test:applications": "tsx --test tests/applications.test.ts",
     "test:ruc": "tsx --test tests/ruc-lookup.test.ts"
   },
   "dependencies": {

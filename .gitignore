@@ -6,6 +6,7 @@ node_modules/
 .nuxt/
 .output/
 .data/
+/uploads/
 dist/
 
 # Generated Prisma client

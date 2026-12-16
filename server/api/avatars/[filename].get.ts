@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
   if (!user) throw createError({ statusCode: 401, statusMessage: 'Autenticación requerida' })
 
   const url = `/api/avatars/${getRouterParam(event, 'filename') || ''}`
-  const filePath = profilePhotoFilePath(url)
+  const filePath = profilePhotoFilePath(user.id, url)
   if (!filePath || user.pic_user !== url) throw createError({ statusCode: 404, statusMessage: 'Foto no encontrada' })
   let image: Buffer
   try {

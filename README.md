@@ -106,7 +106,13 @@ El frontend utiliza `app/composables/useAuth.ts` para compartir el usuario y las
 
 Desde Mi Perfil se puede seleccionar una foto, revisar la vista previa, guardarla, cancelar la selección o quitar la foto actual. El cambio actualiza también el avatar del sidebar. Se aceptan JPG, PNG y WebP de hasta 2 MB y 16 megapíxeles. El servidor valida el contenido, corrige la orientación y genera un WebP de hasta 512 × 512 sin conservar metadatos. Al reemplazar o quitar una foto se elimina el archivo anterior. Prisma guarda su ruta en el campo existente `pic_user`.
 
-Las imágenes se almacenan en `.data/profile-photos`, fuera de los archivos públicos y excluidas de Git. La lectura requiere la sesión del propietario mediante Bearer o la cookie de autenticación. `NUXT_PROFILE_PHOTO_DIR` permite cambiar la ubicación; en producción debe apuntar a almacenamiento persistente, compartido si hay varias instancias del servidor. Las escrituras de fotos requieren Bearer.
+Los archivos se organizan en `uploads/`, excluida de Git.
+
+- `company/<empresaId>/logo/<archivo>.webp` para el logotipo.
+- `company/<empresaId>/postulaciones/<postulacionId>/cv.pdf` para el CV de cada postulación.
+- `usuarios/<usuarioId>/perfil/<archivo>.webp` para la foto de la cuenta, compartida entre empresas.
+
+Configura `NUXT_UPLOADS_DIR` para cambiar la carpeta raíz e inclúyela en los respaldos. Para actualizar una instalación existente, ejecuta `pnpm db:deploy` antes de iniciar el servidor. El proceso verifica cada archivo antes de retirar el original. La lectura de fotos requiere la sesión del propietario mediante Bearer o la cookie de autenticación. Las escrituras de fotos requieren Bearer.
 
 El plugin universal `app/plugins/auth.ts` inicializa la sesión tanto en SSR como en el navegador. Los middleware esperan esa inicialización antes de decidir una redirección. El estado y las solicitudes pendientes se mantienen separados por instancia de Nuxt, y el usuario público se transfiere mediante `useState` durante la hidratación.
 
@@ -132,7 +138,7 @@ El selector del sidebar muestra las empresas activas y conserva la selección en
 
 Las API `/api/companies`, `/api/companies/:id`, `/api/companies/:id/branches` y `/api/companies/:id/branches/:branchId` requieren una sesión válida. Por decisión de alcance, la asignación de empresas y permisos específicos por encargado queda para una siguiente etapa; actualmente esta administración está disponible para cualquier usuario autenticado.
 
-El logo opcional se agrega desde la ficha mediante `/api/companies/:id/logo`. Admite JPG, PNG o WebP de hasta 2 MB y 16 megapíxeles; se convierte a WebP de hasta 512 × 512 sin recortar ni conservar metadatos. Se almacena en PostgreSQL y se sirve únicamente con sesión válida. Las escrituras requieren Bearer; la lectura también admite la cookie de sesión.
+El logo opcional se agrega desde la ficha mediante `/api/companies/:id/logo`. Admite JPG, PNG o WebP de hasta 2 MB y 16 megapíxeles. Se convierte a WebP de hasta 512 × 512 sin recortar ni conservar metadatos. PostgreSQL guarda su ruta relativa en `companies.logo_path`. Las escrituras requieren Bearer y la lectura también admite la cookie de sesión.
 
 Con la base y el servidor en ejecución, `pnpm test:companies` comprueba autenticación, validación, duplicados, asociación de sedes, cambios concurrentes de sede principal, desactivación, logos y SSR. Crea y limpia únicamente sus propios datos de prueba.
 

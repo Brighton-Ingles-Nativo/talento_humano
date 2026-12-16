@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
     }),
     db.opening.findMany({
       where: { branch: { companyId } },
-      include: { branch: { select: { name: true } } }, orderBy: { createdAt: 'desc' },
+      include: { branch: { select: { name: true } }, _count: { select: { applications: true } } }, orderBy: { createdAt: 'desc' },
     }),
   ])
   return { companyId, branches, openings }

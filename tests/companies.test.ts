@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { removeEmptyTestDirectory } from './upload-cleanup'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
@@ -65,6 +66,10 @@ after(async () => {
     await prisma.branch.deleteMany({ where: { companyId: { in: companyIds } } })
     await prisma.company.deleteMany({ where: { id: { in: companyIds } } })
     if (userId) await prisma.user.deleteMany({ where: { id: userId } })
+    for (const id of companyIds) {
+      await removeEmptyTestDirectory('company', id, 'logo')
+      await removeEmptyTestDirectory('company', id)
+    }
   }
   finally { await disconnectPrisma() }
 })
@@ -174,6 +179,8 @@ test('el logo es privado, conserva proporciones y rechaza contenido inválido', 
   assert.equal(response.status, 200)
   const updated: Company = await response.json()
   assert.ok(updated.logoUrl)
+  const saved = await prisma.company.findUniqueOrThrow({ where: { id: company.id } })
+  assert.ok(saved.logoPath?.startsWith(`company/${company.id}/logo/`))
   const image = await fetch(`${baseUrl}${updated.logoUrl}`, { headers: { cookie: `talento_auth_token=${encodeURIComponent(token)}` } })
   assert.equal(image.status, 200)
   assert.equal(image.headers.get('content-type'), 'image/webp')

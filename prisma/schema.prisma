@@ -38,6 +38,8 @@ model User {
   openings      Opening[] @relation("Creator")
   approvals     Opening[] @relation("Approver")
 
+  applicationEvents ApplicationEvent[]
+
   @@map("users")
 }
 
@@ -69,11 +71,12 @@ model Company {
   phone         String?   @db.VarChar(30)
   email         String?   @db.VarChar(254)
   active        Boolean   @default(true)
-  logo          Bytes?    @db.ByteA
+  logoPath      String?   @map("logo_path")
   logoUpdatedAt DateTime? @map("logo_updated_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   branches      Branch[]
+  candidates    Candidate[]
 
   @@map("companies")
 }
@@ -125,7 +128,61 @@ model Opening {
   approvedAt   DateTime?     @map("approved_at") @db.Timestamptz(3)
   publishedAt  DateTime?     @map("published_at") @db.Timestamptz(3)
   closedAt     DateTime?     @map("closed_at") @db.Timestamptz(3)
+  applications Application[]
 
   @@index([branchId, status])
   @@map("openings")
+}
+
+model Candidate {
+  id           String        @id @default(uuid()) @db.Uuid
+  companyId    String        @map("company_id") @db.Uuid
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  email        String        @db.VarChar(254)
+  applications Application[]
+
+  @@unique([companyId, email])
+  @@map("candidates")
+}
+
+enum ApplicationStatus {
+  RECIBIDA
+  PRESELECCION
+  ENTREVISTA
+  EVALUACION
+  SELECCIONADA
+  DESCARTADA
+}
+
+model Application {
+  id          String            @id @default(uuid()) @db.Uuid
+  openingId   String            @map("opening_id") @db.Uuid
+  opening     Opening           @relation(fields: [openingId], references: [id], onDelete: Restrict)
+  candidateId String            @map("candidate_id") @db.Uuid
+  candidate   Candidate         @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  fullName    String            @map("full_name") @db.VarChar(180)
+  phone       String            @db.VarChar(25)
+  resumePath  String            @map("resume_path")
+  source      String            @db.VarChar(30)
+  status      ApplicationStatus @default(RECIBIDA)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  history     ApplicationEvent[]
+
+  @@unique([openingId, candidateId])
+  @@index([candidateId])
+  @@map("applications")
+}
+
+model ApplicationEvent {
+  id            String            @id @default(uuid()) @db.Uuid
+  applicationId String            @map("application_id") @db.Uuid
+  application   Application       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  status        ApplicationStatus
+  note          String            @db.VarChar(1500)
+  authorId      String            @map("author_id") @db.Uuid
+  author        User              @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([applicationId, createdAt])
+  @@map("application_events")
 }

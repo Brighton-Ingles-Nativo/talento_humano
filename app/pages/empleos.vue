@@ -19,6 +19,9 @@ const { data, error } = await useFetch('/api/jobs')
         <h3 class="font-medium">Requisitos</h3>
         <p class="whitespace-pre-wrap">{{ job.requirements }}</p>
       </UiCardContent>
+      <UiCardFooter class="justify-end">
+        <RecruitmentApply :opening-id="job.id" :title="job.title" :company="job.branch.company.legalName" />
+      </UiCardFooter>
     </UiCard>
   </main>
 </template>

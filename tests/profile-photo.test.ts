@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { removeEmptyTestDirectory } from './upload-cleanup'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { access, rm } from 'node:fs/promises'
@@ -11,7 +12,7 @@ import { PROFILE_PHOTO_MAX_BYTES } from '../shared/constants/profile-photo'
 import { disconnectPrisma, usePrisma } from '../server/utils/prisma'
 
 const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000'
-const directory = resolve(process.env.NUXT_PROFILE_PHOTO_DIR || '.data/profile-photos')
+const directory = resolve(process.env.NUXT_UPLOADS_DIR || 'uploads')
 const prisma = usePrisma()
 const users: string[] = []
 const pictures = new Set<string>()
@@ -68,9 +69,13 @@ before(async () => {
 after(async () => {
   try {
     for (const url of pictures) {
-      if (/^\/api\/avatars\/[0-9a-f-]{36}\.webp$/.test(url)) await rm(join(directory, basename(url)), { force: true })
+      if (/^\/api\/avatars\/[0-9a-f-]{36}\.webp$/.test(url)) await rm(join(directory, 'usuarios', userId, 'perfil', basename(url)), { force: true })
     }
     await prisma.user.deleteMany({ where: { id: { in: users } } })
+    if (userId) {
+      await removeEmptyTestDirectory('usuarios', userId, 'perfil')
+      await removeEmptyTestDirectory('usuarios', userId)
+    }
   }
   finally {
     await disconnectPrisma()
@@ -92,6 +97,7 @@ test('sube una foto propia, persiste la ruta y sirve un WebP privado sin metadat
   assert.match(url, /^\/api\/avatars\/[0-9a-f-]{36}\.webp$/)
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).picture, url)
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: users[1] } })).picture, null)
+  await access(join(directory, 'usuarios', userId, 'perfil', basename(url)))
   const image = await fetch(`${baseUrl}${url}`, { headers: { cookie: `talento_auth_token=${encodeURIComponent(token)}` } })
   assert.equal(image.status, 200)
   assert.equal(image.headers.get('content-type'), 'image/webp')
@@ -136,16 +142,16 @@ test('reemplaza y elimina las fotos anteriores, luego restaura las iniciales', a
   const jpegUrl = replacement.user?.pic_user
   assert.ok(jpegUrl)
   assert.notEqual(jpegUrl, original)
-  await assert.rejects(access(join(directory, basename(original))), { code: 'ENOENT' })
+  await assert.rejects(access(join(directory, 'usuarios', userId, 'perfil', basename(original))), { code: 'ENOENT' })
   const webp = await upload(await sharp(png).webp().toBuffer(), 'image/webp')
   assert.equal(webp.success, true, webp.message)
   const url = webp.user?.pic_user
   assert.ok(url)
-  await assert.rejects(access(join(directory, basename(jpegUrl))), { code: 'ENOENT' })
+  await assert.rejects(access(join(directory, 'usuarios', userId, 'perfil', basename(jpegUrl))), { code: 'ENOENT' })
   const removed = await remove()
   assert.equal(removed.success, true, removed.message)
   assert.equal(removed.user?.pic_user, null)
-  await assert.rejects(access(join(directory, basename(url))), { code: 'ENOENT' })
+  await assert.rejects(access(join(directory, 'usuarios', userId, 'perfil', basename(url))), { code: 'ENOENT' })
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).picture, null)
   assert.equal((await remove()).success, true)
 })
@@ -183,5 +189,5 @@ test('quitar la foto mediante update-profile también limpia el archivo almacena
   }).then(response => response.json())
   assert.equal(result.success, true, result.message)
   assert.equal(result.user?.pic_user, null)
-  await assert.rejects(access(join(directory, basename(url))), { code: 'ENOENT' })
+  await assert.rejects(access(join(directory, 'usuarios', userId, 'perfil', basename(url))), { code: 'ENOENT' })
 })

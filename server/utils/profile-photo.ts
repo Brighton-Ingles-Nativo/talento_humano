@@ -2,8 +2,8 @@ import type { H3Event } from 'h3'
 import type { Prisma } from '../generated/prisma/client'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { useRuntimeConfig } from '#imports'
+import { join } from 'node:path'
+import { profileDirectory } from './uploads'
 import { isProfilePhotoMimeType, PROFILE_PHOTO_MAX_BYTES } from '#shared/constants/profile-photo'
 import { getHeader } from 'h3'
 import sharp from 'sharp'
@@ -16,13 +16,13 @@ const MAX_IMAGE_PIXELS = 16_000_000
 
 export class ProfilePhotoError extends Error {}
 
-export function profilePhotoFilePath(url: string) {
+export function profilePhotoFilePath(userId: string, url: string) {
   const filename = PHOTO_PATH.exec(url)?.[1]
-  return filename ? join(resolve(useRuntimeConfig().profilePhotoDir), filename) : null
+  return filename ? join(profileDirectory(userId), filename) : null
 }
 
-async function removeStoredPhoto(url: string | null | undefined) {
-  const filePath = url ? profilePhotoFilePath(url) : null
+async function removeStoredPhoto(userId: string, url: string | null | undefined) {
+  const filePath = url ? profilePhotoFilePath(userId, url) : null
   if (filePath) await rm(filePath, { force: true })
 }
 
@@ -38,7 +38,7 @@ export async function persistUserProfile(userId: string, data: Prisma.UserUpdate
     prisma.user.update({ where: { id: userId }, data, select: authUserSelect }),
   ], { isolationLevel: 'Serializable' })
   if (previous.picture !== user.picture) {
-    await removeStoredPhoto(previous.picture).catch(error => console.error('Error eliminando foto anterior:', error))
+    await removeStoredPhoto(userId, previous.picture).catch(error => console.error('Error eliminando foto anterior:', error))
   }
   return user
 }
@@ -105,14 +105,14 @@ export async function readProfilePhoto(event: H3Event) {
 
 export async function saveProfilePhoto(userId: string, image: Buffer) {
   const url = `/api/avatars/${randomUUID()}.webp`
-  const directory = resolve(useRuntimeConfig().profilePhotoDir)
+  const directory = profileDirectory(userId)
   await mkdir(directory, { recursive: true, mode: 0o700 })
-  await writeFile(profilePhotoFilePath(url)!, image, { flag: 'wx', mode: 0o600 })
+  await writeFile(profilePhotoFilePath(userId, url)!, image, { flag: 'wx', mode: 0o600 })
   try {
     return await persistUserProfile(userId, { picture: url })
   }
   catch (error) {
-    await removeStoredPhoto(url).catch(cleanupError => console.error('Error limpiando foto no guardada:', cleanupError))
+    await removeStoredPhoto(userId, url).catch(cleanupError => console.error('Error limpiando foto no guardada:', cleanupError))
     throw error
   }
 }

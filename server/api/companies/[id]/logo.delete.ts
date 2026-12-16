@@ -1,9 +1,8 @@
-import { companySelect, organizationId, requireCompany, requireCompanySession, serializeCompany } from '../../../utils/company'
-import { usePrisma } from '../../../utils/prisma'
+import { organizationId, requireCompanySession } from '../../../utils/company'
+import { replaceLogo } from '../../../utils/logo-storage'
 
 export default defineEventHandler(async (event) => {
   await requireCompanySession(event)
   const id = organizationId(event)
-  await requireCompany(id)
-  return serializeCompany(await usePrisma().company.update({ where: { id }, data: { logo: null, logoUpdatedAt: null }, select: companySelect }))
+  return replaceLogo(id, null)
 })

@@ -10,6 +10,7 @@ import { previousStage, stages, transitions, type Stage } from '#shared/utils/op
 
 type Branch = { id: string, name: string }
 type Opening = {
+  _count?: { applications: number }
   id: string, branchId: string, branch: { name: string }, title: string, area: string, requirements: string, vacancies: number,
   status: Stage, createdAt: string, approvedAt: string | null, publishedAt: string | null, closedAt: string | null
 }
@@ -232,6 +233,9 @@ async function save(status?: Stage) {
                 <span>{{ selected.vacancies }} {{ selected.vacancies === 1 ? 'vacante' : 'vacantes' }}</span>
               </div>
               <RecruitmentTimeline :row="selected" />
+              <UiButton v-if="!preview" as-child variant="outline" class="w-full">
+                <NuxtLink :to="{ path: '/seleccion/postulaciones', query: { convocatoria: selected.id } }"><UsersIcon /> Ver postulaciones ({{ selected._count?.applications ?? 0 }})</NuxtLink>
+              </UiButton>
               <UiSeparator />
               <div class="space-y-2"><h2 class="font-semibold">Requisitos</h2><p class="whitespace-pre-wrap wrap-anywhere text-muted-foreground">{{ selected.requirements }}</p></div>
             </div>

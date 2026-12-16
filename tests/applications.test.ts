@@ -1,0 +1,102 @@
+import 'dotenv/config'
+import { removeEmptyTestDirectory } from './upload-cleanup'
+import assert from 'node:assert/strict'
+import { randomInt, randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { unlink } from 'node:fs/promises'
+import { readResume, resumeFile } from '../server/utils/resume-storage'
+import { disconnectPrisma, usePrisma } from '../server/utils/prisma'
+import type { AuthResponse } from '../shared/types/auth'
+import { parseApplicant, parseReview } from '../shared/utils/applications.ts'
+
+const contact = { fullName: 'Nombre de prueba', phone: '999999999', email: randomUUID() + '@example.test' }
+test('valida contactos y seguimiento', () => {
+  assert.deepEqual(parseApplicant({ ...contact, email: contact.email.toUpperCase() }), contact)
+  assert.equal(parseApplicant({ ...contact, phone: '1' }), null)
+  assert.equal(parseApplicant({ ...contact, email: 'sin-correo' }), null)
+  assert.equal(parseReview({ status: 'CONTRATADA' }), null)
+  assert.equal(parseReview({ status: 'RECIBIDA', note: 'a'.repeat(1501) }), null)
+})
+
+test('portal y registro manual comparten candidato, aíslan CV y conservan historial', async () => {
+  const base = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000'
+  assert.ok(['localhost', '127.0.0.1'].includes(new URL(base).hostname))
+  assert.ok(['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL!).hostname))
+  const db = usePrisma()
+  const username = 'test_' + randomUUID().replaceAll('-', '')
+  const credentials = { username, password: randomUUID() }
+  const companyId = randomUUID()
+  const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const pdf = '%PDF-1.4\nEjemplo\n%%EOF'
+  function form(cv = pdf, consent = true) {
+    const body = new FormData()
+    for (const [key, value] of Object.entries(contact)) body.append(key, value)
+    if (consent) body.append('consent', 'yes')
+    body.append('resume', new Blob([cv], { type: 'application/pdf' }), 'cv.pdf')
+    return { method: 'POST', body }
+  }
+  try {
+    const auth: AuthResponse = await fetch(base + '/api/auth/register', json({ ...credentials, email: username + '@example.test', name: 'Prueba temporal' })).then(r => r.json())
+    assert.ok(auth.user, auth.message)
+    const login: AuthResponse = await fetch(base + '/api/auth/login', json(credentials)).then(r => r.json())
+    assert.ok(login.token)
+    const headers = { authorization: 'Bearer ' + login.token }
+    const company = await db.company.create({
+      data: { id: companyId, legalName: 'Prueba temporal', ruc: '20' + randomInt(100000000, 999999999), branches: { create: { name: 'Prueba', code: 'TEST' } } },
+      include: { branches: true },
+    })
+    const create = () => db.opening.create({ data: {
+      branchId: company.branches[0]!.id, creatorId: auth.user!.id, title: 'Prueba temporal', area: 'Test',
+      vacancies: 1, requirements: 'Prueba', status: 'PUBLICADA', publishedAt: new Date(),
+    } })
+    const first = await create()
+    const second = await create()
+    const portal = base + '/api/jobs/' + first.id + '/apply'
+    const api = base + '/api/applications/' + companyId
+    assert.equal((await fetch(portal, form('incorrecto'))).status, 400)
+    assert.equal((await fetch(portal, form(pdf, false))).status, 400)
+    const submitted = await fetch(portal, form())
+    assert.equal(submitted.status, 201, (await submitted.text()).slice(0, 250))
+    assert.equal((await fetch(portal, form())).status, 409)
+    assert.equal((await fetch(api + '/' + second.id + '/register', { ...form(pdf, false), headers })).status, 201)
+    assert.equal(await db.candidate.count({ where: { companyId } }), 1)
+    assert.equal(await db.user.count({ where: { email: contact.email } }), 0)
+    const entry = await db.application.findFirstOrThrow({ where: { openingId: first.id } })
+    assert.equal(entry.resumePath, `company/${companyId}/postulaciones/${entry.id}/cv.pdf`)
+    assert.equal((await readResume(companyId, entry.id, entry.resumePath)).toString(), pdf)
+    assert.throws(() => resumeFile(companyId, entry.id, '../otro.pdf'))
+    assert.throws(() => resumeFile(randomUUID(), entry.id, entry.resumePath))
+    const resource = api + '/' + entry.id
+    assert.equal((await fetch(resource + '/resume')).status, 401)
+    assert.equal((await fetch(resource.replace(companyId, randomUUID()) + '/resume', { headers })).status, 404)
+    assert.equal(await fetch(resource + '/resume', { headers }).then(r => r.text()), pdf)
+    const review = { method: 'PATCH', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ from: 'RECIBIDA', status: 'ENTREVISTA', note: 'Prueba' }) }
+    assert.equal((await fetch(resource, review)).status, 200)
+    assert.equal((await fetch(resource, review)).status, 409)
+    const list = await fetch(api, { headers }).then(r => r.json())
+    assert.equal(list.applications.length, 2)
+    assert.equal('resume' in list.applications[0], false)
+    assert.equal('resumePath' in list.applications[0], false)
+    assert.equal(list.applications.find((a: { id: string }) => a.id === entry.id).history[0].status, 'ENTREVISTA')
+    await db.opening.update({ where: { id: first.id }, data: { status: 'CERRADA' } })
+    assert.equal((await fetch(portal, form())).status, 404)
+  }
+  finally {
+    const files = await db.application.findMany({ where: { candidate: { companyId } }, select: { id: true, resumePath: true } })
+    await db.$transaction([
+      db.application.deleteMany({ where: { candidate: { companyId } } }),
+      db.candidate.deleteMany({ where: { companyId } }),
+      db.opening.deleteMany({ where: { branch: { companyId } } }),
+      db.branch.deleteMany({ where: { companyId } }),
+      db.company.deleteMany({ where: { id: companyId } }),
+      db.user.deleteMany({ where: { username } }),
+    ])
+    await disconnectPrisma()
+    for (const file of files) {
+      await unlink(resumeFile(companyId, file.id, file.resumePath))
+      await removeEmptyTestDirectory('company', companyId, 'postulaciones', file.id)
+    }
+    await removeEmptyTestDirectory('company', companyId, 'postulaciones')
+    await removeEmptyTestDirectory('company', companyId)
+  }
+})
