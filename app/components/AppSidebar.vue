@@ -1,11 +1,17 @@
 <script setup lang="ts">
-import { BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UsersRoundIcon } from '@lucide/vue'
+import { BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UserRoundCheckIcon, UsersRoundIcon } from '@lucide/vue'
 import NavMain from '~/components/sidebar/NavMain.vue'
 import NavUser from '~/components/sidebar/NavUser.vue'
 import TeamSwitcher from '~/components/sidebar/TeamSwitcher.vue'
 import { useSidebar } from '~/components/ui/sidebar'
 
-const { hasRole, hasPermission } = useAuth()
+const { hasRole, hasPermission, token } = useAuth()
+const { activeCompany } = useCompanies()
+const companyId = computed(() => activeCompany.value?.id)
+const { data: pending } = useAsyncData('pending-hires', async () => {
+  if (!companyId.value) return { companyId: '', count: 0 }
+  return $fetch(`/api/hiring/${companyId.value}/count`, { headers: { authorization: `Bearer ${token.value}` } })
+}, { server: false, watch: [companyId] })
 const { setOpenMobile } = useSidebar()
 const route = useRoute()
 const canManageUsers = computed(() => hasRole('admin') || hasPermission('admin'))
@@ -44,6 +50,12 @@ watch(() => route.fullPath, () => setOpenMobile(false))
             <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/postulaciones'" tooltip="Postulaciones">
               <NuxtLink to="/seleccion/postulaciones"><UsersRoundIcon aria-hidden="true" /> Postulaciones</NuxtLink>
             </UiSidebarMenuButton>
+          </UiSidebarMenuItem>
+          <UiSidebarMenuItem>
+            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/contrataciones'" tooltip="Contrataciones">
+              <NuxtLink to="/seleccion/contrataciones"><UserRoundCheckIcon aria-hidden="true" /> Contrataciones</NuxtLink>
+            </UiSidebarMenuButton>
+            <UiSidebarMenuBadge v-if="pending && pending.companyId === companyId && pending.count" class="bg-sidebar-accent" title="Pendientes de contratación">{{ pending.count }}</UiSidebarMenuBadge>
           </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>

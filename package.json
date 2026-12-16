@@ -36,6 +36,7 @@
     "test:profile-photo": "tsx --test tests/profile-photo.test.ts",
     "test:companies": "tsx --test tests/companies.test.ts",
     "test:applications": "tsx --test tests/applications.test.ts",
+    "test:hiring": "tsx --test tests/hiring.test.ts",
     "test:ruc": "tsx --test tests/ruc-lookup.test.ts"
   },
   "dependencies": {

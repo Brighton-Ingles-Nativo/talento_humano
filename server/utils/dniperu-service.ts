@@ -307,15 +307,14 @@ export class DniperuService {
       };
 
       if (!json?.success) {
-        const msg = json?.message || json?.data?.message || 'unknown error';
-        console.log(`[DniperuService] upstream error: ${msg}`);
+        console.warn('[DniperuService] Consulta de nombres sin resultado.');
         return null;
       }
 
       const message = json?.data?.message;
       const parsed = this.parseMessage(dni, message || '');
       if (!parsed) {
-        console.warn('[DniperuService] could not parse message:', message);
+        console.warn('[DniperuService] Formato de respuesta no reconocido.');
         return null;
       }
 

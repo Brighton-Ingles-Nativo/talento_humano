@@ -10,6 +10,7 @@ import { previousStage, stages, transitions, type Stage } from '#shared/utils/op
 
 type Branch = { id: string, name: string }
 type Opening = {
+  filled?: number
   _count?: { applications: number }
   id: string, branchId: string, branch: { name: string }, title: string, area: string, requirements: string, vacancies: number,
   status: Stage, createdAt: string, approvedAt: string | null, publishedAt: string | null, closedAt: string | null
@@ -185,7 +186,7 @@ async function save(status?: Stage) {
             <UiCardHeader>
               <div class="mb-2 flex items-center justify-between gap-2">
                 <RecruitmentStatus :status="row.status" />
-                <span class="flex items-center gap-1.5 text-xs text-muted-foreground"><UsersIcon class="size-4" />{{ row.vacancies }} {{ row.vacancies === 1 ? 'vacante' : 'vacantes' }}</span>
+                <span class="flex items-center gap-1.5 text-xs text-muted-foreground"><UsersIcon class="size-4" />{{ row.filled ?? 0 }}/{{ row.vacancies }} cubiertas</span>
               </div>
               <UiCardTitle class="text-lg wrap-anywhere"><button class="cursor-pointer text-left after:absolute after:inset-0" @click="panel = row.id">{{ row.title }}</button></UiCardTitle>
               <UiCardDescription class="wrap-anywhere">{{ row.area }}</UiCardDescription>
@@ -211,7 +212,7 @@ async function save(status?: Stage) {
               <UiTableRow v-for="{ original: row } in table.getRowModel().rows" :key="row.id" class="cursor-pointer" @click="panel = row.id">
                 <UiTableCell class="py-3 pl-4"><button class="font-medium hover:underline">{{ row.title }}</button><p class="text-muted-foreground">{{ row.area }}</p></UiTableCell>
                 <UiTableCell class="pl-4">{{ row.branch.name }}</UiTableCell>
-                <UiTableCell class="pl-4">{{ row.vacancies }}</UiTableCell>
+                <UiTableCell class="pl-4">{{ row.filled ?? 0 }}/{{ row.vacancies }} cubiertas</UiTableCell>
                 <UiTableCell class="pl-4"><RecruitmentStatus :status="row.status" /></UiTableCell>
               </UiTableRow>
             </UiTableBody>
@@ -230,7 +231,7 @@ async function save(status?: Stage) {
             <div v-if="selected && !editing" class="space-y-7">
               <div class="flex items-center justify-between">
                 <RecruitmentStatus :status="selected.status" />
-                <span>{{ selected.vacancies }} {{ selected.vacancies === 1 ? 'vacante' : 'vacantes' }}</span>
+                <span>{{ selected.filled ?? 0 }} de {{ selected.vacancies }} vacantes cubiertas</span>
               </div>
               <RecruitmentTimeline :row="selected" />
               <UiButton v-if="!preview" as-child variant="outline" class="w-full">
@@ -259,7 +260,7 @@ async function save(status?: Stage) {
               </UiField>
               <UiField>
                 <UiFieldLabel for="vacancies">Vacantes</UiFieldLabel>
-                <UiNumberField id="vacancies" v-model="form.vacancies" :min="1" :step="1" required>
+                <UiNumberField id="vacancies" v-model="form.vacancies" :min="selected?.filled || 1" :step="1" required>
                   <UiNumberFieldContent>
                     <UiNumberFieldDecrement />
                     <UiNumberFieldInput />
@@ -292,7 +293,8 @@ async function save(status?: Stage) {
                   </UiAlertDialogContent>
                 </UiAlertDialog>
               </template>
-              <UiAlertDialog v-if="selected.status === 'CERRADA'">
+              <span v-if="selected.status === 'CERRADA' && selected.filled === selected.vacancies" class="text-xs text-muted-foreground">Amplía las vacantes para reabrir.</span>
+              <UiAlertDialog v-else-if="selected.status === 'CERRADA'">
                 <UiAlertDialogTrigger as-child><UiButton :disabled="busy">Reabrir convocatoria</UiButton></UiAlertDialogTrigger>
                 <UiAlertDialogContent>
                   <UiAlertDialogHeader>

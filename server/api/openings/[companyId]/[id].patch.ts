@@ -9,9 +9,10 @@ export default defineEventHandler(async (event) => {
   const status = body?.status
   const db = usePrisma()
   const branch = status === 'CERRADA' ? { companyId } : { companyId, active: true, company: { active: true } }
-  const current = await db.opening.findFirst({ where: { id, branch }, select: { status: true, approvedAt: true, publishedAt: true, closedAt: true } })
+  const current = await db.opening.findFirst({ where: { id, branch }, select: { status: true, approvedAt: true, publishedAt: true, closedAt: true, filled: true, vacancies: true } })
   if (!current) throw createError({ statusCode: 404, message: 'Convocatoria o sede no disponible.' })
   const reopening = current.status === 'CERRADA' && status === previousStage(current)
+  if (reopening && current.filled >= current.vacancies) throw createError({ statusCode: 409, message: 'Amplía las vacantes antes de reabrir.' })
   if (current.status !== body?.from || !(reopening || transitions[current.status].includes(status))) {
     throw createError({ statusCode: 409, message: 'Cambio de estado no permitido.' })
   }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { DownloadIcon, EyeIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, UsersIcon } from '@lucide/vue'
+import { DownloadIcon, EyeIcon, LoaderCircleIcon, RefreshCwIcon, SearchIcon, UserRoundCheckIcon, UsersIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import { applicationStages, type ApplicationStage } from '#shared/utils/applications'
+import { applicationStages, reviewStages, type ApplicationStage } from '#shared/utils/applications'
 
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
@@ -22,6 +22,13 @@ const jobs = computed(() => new Map(data.value?.openings.map(o => [o.id, o])))
 const published = computed(() => data.value?.openings.filter(o => o.accepting) ?? [])
 const records = computed(() => data.value?.applications ?? [])
 const current = computed(() => records.value.find(a => a.id === active.value))
+const currentJob = computed(() => current.value && jobs.value.get(current.value.openingId))
+async function hired() {
+  await Promise.all([refresh(), refreshNuxtData('pending-hires')])
+  next.value = 'CONTRATADA'
+  note.value = ''
+  page.value = 1
+}
 const related = computed(() => records.value.filter(a => a.candidateId === current.value?.candidateId && a.id !== active.value))
 const date = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'America/Lima' })
 const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -47,22 +54,27 @@ function show(id: string) {
   note.value = ''
   next.value = current.value?.status ?? 'RECIBIDA'
 }
+watch([() => route.query.postulacion, () => !!data.value], ([id, ready]) => {
+  if (ready && typeof id === 'string' && records.value.some(row => row.id === id)) show(id)
+}, { immediate: true })
 async function registered(id: string) {
   await refresh()
   reset(id)
   toast.success('Postulación registrada')
 }
-async function review() {
+async function review(selectForHire = false) {
   if (!current.value || busy.value) return
+  const target = selectForHire ? 'SELECCIONADA' : next.value
   busy.value = true
   try {
     await $fetch(`${endpoint}/${active.value}`, {
-      method: 'PATCH', headers, body: { from: current.value.status, status: next.value, note: note.value },
+      method: 'PATCH', headers, body: { from: current.value.status, status: target, note: note.value },
     })
-    await refresh()
+    await Promise.all([refresh(), refreshNuxtData('pending-hires')])
+    next.value = target
     note.value = ''
     page.value = 1
-    toast.success('Seguimiento guardado')
+    toast.success(target === 'SELECCIONADA' ? 'Postulante en Contrataciones · Pendientes' : 'Seguimiento guardado')
   }
   catch {
     toast.error('No se guardó el cambio. Actualiza la postulación.')
@@ -207,12 +219,35 @@ async function download() {
               </div>
             </div>
             <UiSeparator />
-            <form class="space-y-4" @submit.prevent="review">
+            <UiButton v-if="!current.contract && current.status !== 'SELECCIONADA'" class="w-full" :disabled="busy" @click="review(true)">
+              <UserRoundCheckIcon /> Pasar a contratación
+            </UiButton>
+            <UiButton v-if="current.status === 'SELECCIONADA'" as-child variant="outline" class="w-full">
+              <NuxtLink to="/seleccion/contrataciones">Ver pendientes de contratación</NuxtLink>
+            </UiButton>
+            <RecruitmentHire
+              v-if="current.status === 'SELECCIONADA' && currentJob"
+              :key="current.id" :company-id="companyId" :applicant="current" :job="currentJob"
+              :disabled="busy || next !== current.status || !!note.trim()" @hired="hired"
+            />
+            <p v-if="current.status === 'SELECCIONADA' && (next !== current.status || note.trim())" class="text-sm text-muted-foreground">Guarda el seguimiento antes de contratar.</p>
+            <UiCard v-if="current.contract">
+              <UiCardHeader>
+                <UiCardTitle>Contratación registrada</UiCardTitle>
+                <UiCardDescription>{{ current.contract.position }} · {{ current.contract.area }} · {{ current.contract.branch.name }}</UiCardDescription>
+              </UiCardHeader>
+              <UiCardContent>
+                <p>Contrato {{ current.contract.contractType.toLowerCase() }}</p>
+                <p>Ingreso {{ current.contract.startDate.slice(0, 10).split('-').reverse().join('/') }}</p>
+                <p v-if="current.contract.endDate">Fin {{ current.contract.endDate.slice(0, 10).split('-').reverse().join('/') }}</p>
+              </UiCardContent>
+            </UiCard>
+            <form v-else class="space-y-4" @submit.prevent="review()">
               <UiField>
                 <UiFieldLabel for="stage">Etapa de selección</UiFieldLabel>
                 <UiSelect v-model="next">
                   <UiSelectTrigger id="stage" class="w-full"><UiSelectValue /></UiSelectTrigger>
-                  <UiSelectContent><UiSelectItem v-for="(label, key) in applicationStages" :key="key" :value="key">{{ label }}</UiSelectItem></UiSelectContent>
+                  <UiSelectContent><UiSelectItem v-for="(label, key) in reviewStages" :key="key" :value="key">{{ label }}</UiSelectItem></UiSelectContent>
                 </UiSelect>
               </UiField>
               <UiField>

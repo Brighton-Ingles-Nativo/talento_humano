@@ -1,4 +1,4 @@
-export const applicationStages = {
+export const reviewStages = {
   RECIBIDA: 'Recibida',
   PRESELECCION: 'Preselección',
   ENTREVISTA: 'Entrevista',
@@ -7,6 +7,7 @@ export const applicationStages = {
   DESCARTADA: 'No seleccionada',
 } as const
 
+export const applicationStages = { ...reviewStages, CONTRATADA: 'Contratada' } as const
 export type ApplicationStage = keyof typeof applicationStages
 export const resumeLimit = 5 * 1024 * 1024
 
@@ -23,6 +24,6 @@ export function parseApplicant(input: Record<string, string>) {
 
 export function parseReview(input: { status?: unknown, note?: unknown }) {
   const note = typeof input.note === 'string' ? input.note.trim() : ''
-  if (typeof input.status !== 'string' || !Object.hasOwn(applicationStages, input.status) || note.length > 1500) return null
+  if (typeof input.status !== 'string' || !Object.hasOwn(reviewStages, input.status) || note.length > 1500) return null
   return { status: input.status as ApplicationStage, note }
 }
