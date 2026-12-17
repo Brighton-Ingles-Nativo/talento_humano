@@ -83,6 +83,10 @@ model Company {
   candidates    Candidate[]
   employees     Employee[]
 
+  shifts        WorkShift[]
+  schedules     WorkSchedule[]
+  daysOff       CompanyDayOff[]
+
   @@map("companies")
 }
 
@@ -104,6 +108,7 @@ model Branch {
 
   openings   Opening[]
   contracts  EmploymentContract[]
+  defaults   ScheduleDefault[]
 
   @@unique([companyId, code])
   @@index([companyId, active])
@@ -258,6 +263,8 @@ model Employee {
 }
 
 model EmploymentContract {
+  assignments   ScheduleAssignment[]
+  exceptions    ShiftException[]
   id            String      @id @default(uuid()) @db.Uuid
   employeeId    String      @map("employee_id") @db.Uuid
   employee      Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -276,4 +283,77 @@ model EmploymentContract {
   @@index([employeeId])
   @@index([branchId])
   @@map("employment_contracts")
+}
+
+model CompanyDayOff {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  name      String   @db.VarChar(80)
+  kind      String   @db.VarChar(20)
+
+  @@unique([companyId, date])
+  @@map("company_days_off")
+}
+
+model WorkShift {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId    String           @db.Uuid
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name         String           @db.VarChar(80)
+  start        String           @db.Char(5)
+  end          String           @db.Char(5)
+  breakMinutes Int
+  exceptions   ShiftException[]
+
+  @@unique([companyId, name])
+  @@map("work_shifts")
+}
+
+model WorkSchedule {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId   String               @db.Uuid
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String               @db.VarChar(80)
+  days        String[]
+  assignments ScheduleAssignment[]
+  defaults    ScheduleDefault[]
+
+  @@unique([companyId, name])
+  @@map("work_schedules")
+}
+
+model ScheduleDefault {
+  branchId   String        @db.Uuid
+  branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  area          String      @db.VarChar(120)
+  since      DateTime      @db.Date
+  scheduleId String?       @db.Uuid
+  schedule   WorkSchedule? @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@id([branchId, area, since])
+  @@map("schedule_defaults")
+}
+
+model ScheduleAssignment {
+  contractId String             @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  since      DateTime           @db.Date
+  scheduleId String?            @db.Uuid
+  schedule   WorkSchedule?      @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@id([contractId, since])
+  @@map("schedule_assignments")
+}
+
+model ShiftException {
+  contractId String             @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  date       DateTime           @db.Date
+  shiftId    String?            @db.Uuid
+  shift      WorkShift?         @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@id([contractId, date])
+  @@map("shift_exceptions")
 }

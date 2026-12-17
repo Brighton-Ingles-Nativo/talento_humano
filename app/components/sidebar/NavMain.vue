@@ -30,7 +30,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
         icon: WalletIcon,
         items: [
           { title: 'Asistencia y tareo' },
-          { title: 'Horarios y turnos' },
+          { title: 'Horarios y turnos', url: '/planillas/horarios' },
           { title: 'Periodos de pago' },
           { title: 'Remuneraciones' },
           { title: 'Boletas' },

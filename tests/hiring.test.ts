@@ -4,6 +4,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { usePrisma, disconnectPrisma } from '../server/utils/prisma'
 import { normalizeDniDate, parseHire } from '../shared/utils/hiring.ts'
+import { calendarFor, type Planner } from '../shared/utils/schedules.ts'
 import { DniperuService } from '../server/utils/dniperu-service'
 import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
 
@@ -114,6 +115,28 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await db.application.findUniqueOrThrow({ where: { id: a.id } })).fullName, a.fullName)
     assert.equal(contract.monthlySalary.toString(), fields.monthlySalary)
     assert.equal(contract.employee.id, receipt.employeeId)
+    const planning = '/api/schedules/' + companyId
+    const load = (): Promise<Planner> => get(base + planning)
+    const write = async (body: object, status = 200) => {
+      const response = await post(planning, body, token)
+      assert.equal(response.status, status, (await response.text()).slice(0, 220))
+    }
+    assert.equal((await fetch(base + planning)).status, 401)
+    const shift = { action: 'shift', name: 'Mañana', start: '05:00', end: '13:00', breakMinutes: 30 }
+    await write({ ...shift, breakMinutes: 480 }, 400)
+    await write(shift)
+    await write({ ...shift, name: 'Noche', start: '22:00', end: '06:00' })
+    const initial = await load()
+    assert.equal(initial.workers.length, 1)
+    assert.equal(initial.workers[0]?.id, contract.id)
+    assert.equal('monthlySalary' in initial.workers[0]!, false)
+    const morning = initial.shifts.find(s => s.name === 'Mañana')!.id
+    const night = initial.shifts.find(s => s.name === 'Noche')!.id
+    const template = { action: 'schedule', name: 'Rotativo', days: [morning, morning, morning, morning, morning, '', '', night, night, night, night, night, '', ''] }
+    await write({ ...template, days: [morning, '', '', '', '', '', night] }, 409)
+    await write(template)
+    const scheduleId = (await load()).schedules[0]!.id
+    await write({ action: 'default', date: fields.startDate, scheduleId, branchId: branch.id, area: contract.area })
     assert.equal((await post(path, { from: 'CONTRATADA', status: 'RECIBIDA' }, token, 'PATCH')).status, 400)
     const link = resource + b.id + '/hire'
     const lookup = await fetch(base + link, { headers: { authorization: 'Bearer ' + token } }).then(r => r.json())
@@ -125,6 +148,62 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const existing = await post(link, { ...input, dni: '12345678', accountId: account.id, contractType: 'Indefinido', endDate: '' }, token).then(r => r.json())
     assert.equal(existing.activation, null)
     assert.equal(existing.completed, true)
+    const after = await load()
+    const newcomer = after.workers.find(w => w.id !== contract.id)!
+    const at = calendarFor(after, newcomer)
+    assert.equal(at('2026-12-15'), null)
+    assert.equal(at('2026-12-16')?.inherited, true)
+    assert.equal(at('2026-12-16')?.shift?.id, morning)
+    assert.equal(at('2026-12-19')?.missing, false)
+    assert.equal(at('2026-12-21')?.shift?.id, night)
+    const assign = { action: 'assign', date: fields.startDate, ids: after.workers.map(w => w.id), scheduleId }
+    await write({ ...assign, date: '2027-07-01' }, 400)
+    await write({ ...assign, ids: [randomUUID()] }, 400)
+    await write(assign)
+    const override = { action: 'exception', date: '2026-12-16', ids: [contract.id], shiftId: night }
+    await write(override, 409)
+    await write({ ...override, shiftId: null })
+    const changed = await load()
+    assert.ok(changed.workers.every(w => w.assignments.length === 1))
+    const assigned = calendarFor(changed, changed.workers.find(w => w.id === contract.id)!)
+    assert.equal(assigned(fields.startDate)?.exception, true)
+    assert.equal(assigned(fields.startDate)?.shift, undefined)
+    assert.equal(assigned('2027-07-01'), null)
+    await write({ ...override, shiftId: 'reset' })
+    await write({ action: 'removeShift', id: morning }, 409)
+    await write({ ...shift, id: morning, end: '14:00' }, 409)
+    await write({ ...template, id: scheduleId }, 409)
+    await write({ action: 'removeSchedule', id: scheduleId }, 409)
+    const holiday = { action: 'dayOff', kind: 'FERIADO', date: '2026-12-17', name: 'Prueba de calendario' }
+    await write({ ...holiday, date: '2026-02-30' }, 400)
+    await write(holiday)
+    await write(holiday, 409)
+    const calendar = await load()
+    const dayId = calendar.daysOff[0]!.id
+    for (const worker of calendar.workers) {
+      const off = calendarFor(calendar, worker)(holiday.date)
+      assert.equal(off?.dayOff?.kind, 'FERIADO')
+      assert.equal(off?.shift, undefined)
+      assert.equal(off?.missing, false)
+    }
+    const otherCalendar = await get(base + planning.replace(companyId, randomUUID()))
+    assert.deepEqual(otherCalendar.daysOff, [])
+    await write({ ...holiday, id: randomUUID() }, 404)
+    await write({ ...holiday, id: dayId, kind: 'NO_LABORABLE' })
+    await write({ ...override, date: holiday.date, shiftId: morning })
+    const special = await load()
+    const shiftOnDayOff = calendarFor(special, special.workers.find(w => w.id === contract.id)!)(holiday.date)
+    assert.equal(shiftOnDayOff?.shift?.id, morning)
+    assert.equal(shiftOnDayOff?.dayOff?.kind, 'NO_LABORABLE')
+    await write({ ...override, date: holiday.date, shiftId: 'reset' })
+    await write(override)
+    const removeHoliday = { action: 'removeDayOff', id: dayId }
+    await write(removeHoliday, 409)
+    await write({ ...override, shiftId: 'reset' })
+    await write(removeHoliday)
+    const restored = await load()
+    assert.equal(restored.daysOff.length, 0)
+    assert.equal(calendarFor(restored, restored.workers[0]!)(holiday.date)?.shift?.id, morning)
     const saved = await db.user.findUniqueOrThrow({ where: { id: account.id } })
     assert.equal(saved.roleId, account.roleId)
     assert.equal(saved.passwordHash, account.passwordHash)
