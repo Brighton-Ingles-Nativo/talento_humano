@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookUserIcon, BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UserRoundCheckIcon, UsersRoundIcon } from '@lucide/vue'
+import { Building2Icon, LayoutDashboardIcon, UsersRoundIcon } from '@lucide/vue'
 import NavMain from '~/components/sidebar/NavMain.vue'
 import NavUser from '~/components/sidebar/NavUser.vue'
 import TeamSwitcher from '~/components/sidebar/TeamSwitcher.vue'
@@ -15,19 +15,7 @@ const { data: pending } = useAsyncData('pending-hires', async () => {
 const { setOpenMobile } = useSidebar()
 const route = useRoute()
 const canManageUsers = computed(() => hasRole('admin') || hasPermission('admin'))
-const navigation = [
-  {
-    title: 'Mi cuenta',
-    url: '/dashboard',
-    icon: LayoutDashboardIcon,
-    isActive: true,
-    items: [
-      { title: 'Dashboard', url: '/dashboard' },
-      { title: 'Mi Perfil', url: '/profile' },
-    ],
-  },
-]
-
+const pendingCount = computed(() => pending.value?.companyId === companyId.value ? pending.value?.count : 0)
 watch(() => route.fullPath, () => setOpenMobile(false))
 </script>
 
@@ -37,33 +25,19 @@ watch(() => route.fullPath, () => setOpenMobile(false))
       <TeamSwitcher />
     </UiSidebarHeader>
     <UiSidebarContent>
-      <NavMain :items="navigation" />
       <UiSidebarGroup>
-        <UiSidebarGroupLabel>Selección de personal</UiSidebarGroupLabel>
         <UiSidebarMenu>
           <UiSidebarMenuItem>
-            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/convocatorias'" tooltip="Convocatorias">
-              <NuxtLink to="/seleccion/convocatorias"><BriefcaseIcon aria-hidden="true" /> Convocatorias</NuxtLink>
+            <UiSidebarMenuButton as-child :is-active="route.path === '/dashboard'" tooltip="Dashboard">
+              <NuxtLink to="/dashboard" @click="setOpenMobile(false)">
+                <LayoutDashboardIcon aria-hidden="true" />
+                <span>Dashboard</span>
+              </NuxtLink>
             </UiSidebarMenuButton>
-          </UiSidebarMenuItem>
-          <UiSidebarMenuItem>
-            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/postulaciones'" tooltip="Postulaciones">
-              <NuxtLink to="/seleccion/postulaciones"><UsersRoundIcon aria-hidden="true" /> Postulaciones</NuxtLink>
-            </UiSidebarMenuButton>
-          </UiSidebarMenuItem>
-          <UiSidebarMenuItem>
-            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/banco-de-talentos'" tooltip="Banco de talentos">
-              <NuxtLink to="/seleccion/banco-de-talentos"><BookUserIcon aria-hidden="true" /> Banco de talentos</NuxtLink>
-            </UiSidebarMenuButton>
-          </UiSidebarMenuItem>
-          <UiSidebarMenuItem>
-            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/contrataciones'" tooltip="Contrataciones">
-              <NuxtLink to="/seleccion/contrataciones"><UserRoundCheckIcon aria-hidden="true" /> Contrataciones</NuxtLink>
-            </UiSidebarMenuButton>
-            <UiSidebarMenuBadge v-if="pending && pending.companyId === companyId && pending.count" class="bg-sidebar-accent" title="Pendientes de contratación">{{ pending.count }}</UiSidebarMenuBadge>
           </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>
+      <NavMain :pending-count="pendingCount" />
       <UiSidebarGroup>
         <UiSidebarGroupLabel>Administración</UiSidebarGroupLabel>
         <UiSidebarMenu>

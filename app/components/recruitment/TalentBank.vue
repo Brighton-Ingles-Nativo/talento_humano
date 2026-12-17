@@ -148,7 +148,7 @@ async function submit() {
             <UiSelect v-model="source" :disabled="busy">
               <UiSelectTrigger id="talent-cv" class="w-full"><UiSelectValue /></UiSelectTrigger>
               <UiSelectContent>
-                <UiSelectItem v-for="a in authorized" :key="a.id" :value="a.id">{{ a.opening.title }} · {{ date.format(new Date(a.createdAt)) }} · {{ a.id.slice(0, 6) }}</UiSelectItem>
+                <UiSelectItem v-for="a in authorized" :key="a.id" :value="a.id">{{ a.opening.title }} · {{ date.format(new Date(a.createdAt)) }}</UiSelectItem>
               </UiSelectContent>
             </UiSelect>
             <UiFieldDescription v-if="selected?.contact">{{ selected.contact.fullName }} · {{ selected.contact.phone }}</UiFieldDescription>
@@ -163,7 +163,7 @@ async function submit() {
               <UiSelect v-model="opening" :disabled="busy">
                 <UiSelectTrigger id="target-opening" class="w-full"><UiSelectValue placeholder="Seleccionar convocatoria" /></UiSelectTrigger>
                 <UiSelectContent>
-                  <UiSelectItem v-for="o in options" :key="o.id" :value="o.id">{{ o.title }} · {{ o.branch.name }} · {{ o.id.slice(0, 6) }}</UiSelectItem>
+                  <UiSelectItem v-for="o in options" :key="o.id" :value="o.id">{{ o.title }} · {{ o.branch.name }}</UiSelectItem>
                 </UiSelectContent>
               </UiSelect>
             </UiField>
