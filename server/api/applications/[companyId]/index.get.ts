@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
     db.application.findMany({
       where: applicationScope(companyId),
       select: {
-        id: true, candidateId: true, openingId: true, fullName: true, phone: true, status: true, createdAt: true, source: true,
+        id: true, candidateId: true, openingId: true, fullName: true, phone: true, status: true, createdAt: true, source: true, talentAuthorizedAt: true,
         candidate: { select: { email: true } },
         contract: { select: { employeeId: true, position: true, area: true, startDate: true, endDate: true, contractType: true, branch: { select: { name: true } } } },
         history: { orderBy: { createdAt: 'desc' }, select: { id: true, status: true, note: true, createdAt: true, author: { select: { name: true } } } },

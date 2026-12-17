@@ -140,7 +140,7 @@ async function save(status?: Stage) {
     <header class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="text-2xl font-semibold tracking-tight">Convocatorias</h1>
       <div class="flex flex-wrap gap-2">
-        <UiButton v-if="!preview" as-child variant="outline"><NuxtLink to="/empleos">Portal de empleos <ArrowUpRightIcon /></NuxtLink></UiButton>
+        <UiButton v-if="!preview" as-child variant="outline"><NuxtLink to="/empleos" target="_blank">Portal de empleos <ArrowUpRightIcon /></NuxtLink></UiButton>
         <UiButton v-if="data?.branches.length" @click="openForm"><PlusIcon /> Nueva convocatoria</UiButton>
       </div>
     </header>

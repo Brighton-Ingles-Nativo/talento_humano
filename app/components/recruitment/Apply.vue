@@ -16,6 +16,7 @@ const busy = ref(false)
 const message = ref('')
 const done = ref(false)
 const consent = ref(false)
+const talentConsent = ref(false)
 const job = ref('')
 const form = ref({ fullName: '', phone: '', email: '' })
 const uid = useId()
@@ -24,6 +25,7 @@ watch(open, (value) => {
   job.value = props.openingId || ''
   done.value = false
   consent.value = false
+  talentConsent.value = false
   message.value = ''
   form.value = { fullName: '', phone: '', email: '' }
 })
@@ -43,6 +45,7 @@ async function submit(event: Event) {
   }
   for (const [key, value] of Object.entries(applicant)) body.set(key, value)
   if (consent.value) body.set('consent', 'yes')
+  if (talentConsent.value) body.set('talentConsent', 'yes')
   busy.value = true
   message.value = ''
   try {
@@ -113,6 +116,12 @@ async function submit(event: Event) {
         <div v-if="!companyId" class="flex items-start gap-2">
           <UiCheckbox :id="uid + '-consent'" v-model="consent" required />
           <UiLabel :for="uid + '-consent'" class="leading-5">Autorizo a {{ company }} a utilizar mis datos y mi CV para esta convocatoria.</UiLabel>
+        </div>
+        <div class="flex items-start gap-2">
+          <UiCheckbox :id="uid + '-talent'" v-model="talentConsent" />
+          <UiLabel :for="uid + '-talent'" class="leading-5">
+            {{ companyId ? 'El postulante autorizó conservar y reutilizar estos datos y su CV para futuras convocatorias de la empresa.' : 'Autorizo a ' + company + ' a conservar y reutilizar mis datos y CV para futuras convocatorias (opcional).' }}
+          </UiLabel>
         </div>
         <UiFieldError v-if="message">{{ message }}</UiFieldError>
         <UiDialogFooter>

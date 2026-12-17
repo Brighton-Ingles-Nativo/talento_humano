@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UserRoundCheckIcon, UsersRoundIcon } from '@lucide/vue'
+import { BookUserIcon, BriefcaseIcon, Building2Icon, LayoutDashboardIcon, UserRoundCheckIcon, UsersRoundIcon } from '@lucide/vue'
 import NavMain from '~/components/sidebar/NavMain.vue'
 import NavUser from '~/components/sidebar/NavUser.vue'
 import TeamSwitcher from '~/components/sidebar/TeamSwitcher.vue'
@@ -49,6 +49,11 @@ watch(() => route.fullPath, () => setOpenMobile(false))
           <UiSidebarMenuItem>
             <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/postulaciones'" tooltip="Postulaciones">
               <NuxtLink to="/seleccion/postulaciones"><UsersRoundIcon aria-hidden="true" /> Postulaciones</NuxtLink>
+            </UiSidebarMenuButton>
+          </UiSidebarMenuItem>
+          <UiSidebarMenuItem>
+            <UiSidebarMenuButton as-child :is-active="route.path === '/seleccion/banco-de-talentos'" tooltip="Banco de talentos">
+              <NuxtLink to="/seleccion/banco-de-talentos"><BookUserIcon aria-hidden="true" /> Banco de talentos</NuxtLink>
             </UiSidebarMenuButton>
           </UiSidebarMenuItem>
           <UiSidebarMenuItem>
