@@ -78,6 +78,31 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
     assert.equal('resume' in list.applications[0], false)
     assert.equal('resumePath' in list.applications[0], false)
     assert.equal(list.applications.find((a: { id: string }) => a.id === entry.id).history[0].status, 'ENTREVISTA')
+    const other = list.applications.find((a: { openingId: string }) => a.openingId === second.id)
+    const endpoint = api + '/' + other.id + '/interviews'
+    const postInterview = (body: object, url = endpoint) => fetch(url, {
+      method: 'POST', headers: review.headers, body: JSON.stringify(body),
+    })
+    const meeting = { action: 'schedule', date: '2026-02-12', time: '09:30', interviewerId: auth.user.id, mode: 'PRESENCIAL', location: 'Oficina' }
+    assert.equal((await postInterview(meeting, endpoint.replace(companyId, randomUUID()))).status, 404)
+    assert.equal((await postInterview({ ...meeting, mode: 'VIRTUAL' })).status, 400)
+    const scheduled = await postInterview(meeting).then(r => r.json())
+    assert.equal(scheduled.status, 'ENTREVISTA')
+    assert.equal((await postInterview(meeting, resource + '/interviews')).status, 409)
+    const change = { ...meeting, action: 'reschedule', id: scheduled.id, version: 1, time: '10:30' }
+    assert.equal((await postInterview(change)).status, 200)
+    assert.equal((await postInterview(change)).status, 409)
+    const outcome = { action: 'result', id: scheduled.id, version: 2, result: 'FAVORABLE', feedback: 'Prueba de entrevista' }
+    assert.equal((await postInterview(outcome)).status, 200)
+    assert.equal((await postInterview(outcome)).status, 409)
+    const extra = await postInterview(meeting).then(r => r.json())
+    assert.equal((await postInterview({ action: 'cancel', id: extra.id, version: 1 })).status, 200)
+    const updated = await fetch(api, { headers }).then(r => r.json())
+    const reviewed = updated.applications.find((a: { id: string }) => a.id === other.id)
+    assert.equal(reviewed.status, 'ENTREVISTA')
+    assert.equal(reviewed.interviews[0].scheduledAt, '2026-02-12T15:30:00.000Z')
+    assert.equal(reviewed.interviews[0].result, 'FAVORABLE')
+    assert.equal(reviewed.interviews[1].status, 'CANCELADA')
     const bank = base + '/api/talent/' + companyId
     const loadBank = () => fetch(bank, { headers }).then(r => r.json())
     const permission = (authorized: boolean) => fetch(resource + '/talent', {
@@ -93,6 +118,7 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
     assert.equal((await reapply(third.id)).status, 404)
     assert.equal((await permission(true)).status, 200)
     const authorized = await loadBank()
+    assert.match(JSON.stringify(authorized.candidates[0].applications), /Prueba de entrevista/)
     assert.equal(authorized.candidates.length, 1)
     assert.equal(authorized.candidates[0].profileId, entry.id)
     assert.equal(authorized.candidates[0].applications.length, 2)

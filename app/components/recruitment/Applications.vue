@@ -22,6 +22,16 @@ const jobs = computed(() => new Map(data.value?.openings.map(o => [o.id, o])))
 const published = computed(() => data.value?.openings.filter(o => o.accepting) ?? [])
 const records = computed(() => data.value?.applications ?? [])
 const current = computed(() => records.value.find(a => a.id === active.value))
+const tab = ref('applications')
+const agenda = computed(() => records.value.flatMap(a => a.interviews.map(item => ({
+  ...item, fullName: a.fullName, title: jobs.value.get(a.openingId)?.title ?? '',
+}))))
+const pendingCount = computed(() => agenda.value.filter(item => item.status === 'PROGRAMADA').length)
+async function interviewSaved(id: string) {
+  await refresh()
+  if (current.value?.id === id) next.value = current.value.status
+  page.value = 1
+}
 const currentJob = computed(() => current.value && jobs.value.get(current.value.openingId))
 async function hired() {
   await Promise.all([refresh(), refreshNuxtData('pending-hires')])
@@ -97,53 +107,64 @@ async function review(selectForHire = false) {
     <div v-if="error" role="alert">No se pudieron cargar las postulaciones. <UiButton variant="outline" @click="refresh()">Reintentar</UiButton></div>
     <UiSkeleton v-else-if="!data" class="h-48" />
     <template v-else>
-      <div class="flex flex-wrap gap-3">
-        <UiInputGroup class="min-w-56 flex-1">
-          <UiInputGroupAddon><SearchIcon /></UiInputGroupAddon>
-          <UiInputGroupInput v-model="search" placeholder="Buscar por nombre, contacto o puesto…" aria-label="Buscar postulaciones" />
-        </UiInputGroup>
-        <UiSelect v-model="opening">
-          <UiSelectTrigger aria-label="Convocatoria" class="w-full sm:w-72"><UiSelectValue /></UiSelectTrigger>
-          <UiSelectContent>
-            <UiSelectItem value="all">Todas las convocatorias</UiSelectItem>
-            <UiSelectItem v-for="o in data.openings" :key="o.id" :value="o.id">{{ o.title }} · {{ o.branch }}</UiSelectItem>
-          </UiSelectContent>
-        </UiSelect>
-        <UiSelect v-model="stage">
-          <UiSelectTrigger aria-label="Etapa" class="w-full sm:w-48"><UiSelectValue /></UiSelectTrigger>
-          <UiSelectContent>
-            <UiSelectItem value="all">Todas las etapas</UiSelectItem>
-            <UiSelectItem v-for="(label, key) in applicationStages" :key="key" :value="key">{{ label }}</UiSelectItem>
-          </UiSelectContent>
-        </UiSelect>
-      </div>
-      <UiEmpty v-if="!filtered.length" class="border">
-        <UiEmptyHeader>
-          <UiEmptyMedia variant="icon"><UsersIcon /></UiEmptyMedia>
-          <UiEmptyTitle>{{ records.length ? 'Sin coincidencias' : 'Aún no hay postulaciones' }}</UiEmptyTitle>
-          <UiEmptyDescription>{{ records.length ? 'Prueba con otros filtros.' : published.length ? 'Aquí aparecerán los registros manuales y las postulaciones del portal.' : 'Publica una convocatoria para recibir postulaciones.' }}</UiEmptyDescription>
-        </UiEmptyHeader>
-        <UiButton v-if="records.length" variant="outline" @click="reset()">Limpiar filtros</UiButton>
-        <UiButton v-else as-child variant="outline"><NuxtLink :to="published.length ? '/empleos' : '/seleccion/convocatorias'">{{ published.length ? 'Ver portal de empleos' : 'Ir a convocatorias' }}</NuxtLink></UiButton>
-      </UiEmpty>
-      <template v-else>
-        <div class="overflow-hidden rounded-xl border">
-          <UiTable>
-            <UiTableHeader>
-              <UiTableRow><UiTableHead class="pl-4">Postulante</UiTableHead><UiTableHead>Convocatoria</UiTableHead><UiTableHead>Etapa</UiTableHead><UiTableHead>Recepción</UiTableHead></UiTableRow>
-            </UiTableHeader>
-            <UiTableBody>
-              <UiTableRow v-for="item in visible" :key="item.id" class="cursor-pointer" @click="show(item.id)">
-                <UiTableCell class="py-4 pl-4"><button class="font-medium hover:underline">{{ item.fullName }}</button><p class="text-muted-foreground">{{ item.candidate.email }}</p></UiTableCell>
-                <UiTableCell>{{ jobs.get(item.openingId)?.title }}<p class="text-muted-foreground">{{ jobs.get(item.openingId)?.branch }}</p></UiTableCell>
-                <UiTableCell><UiBadge :variant="item.status === 'SELECCIONADA' ? 'default' : 'secondary'">{{ applicationStages[item.status] }}</UiBadge></UiTableCell>
-                <UiTableCell>{{ date.format(new Date(item.createdAt)) }}<p class="text-muted-foreground">{{ item.source }}</p></UiTableCell>
-              </UiTableRow>
-            </UiTableBody>
-          </UiTable>
-        </div>
-        <OrganizationListPagination v-model="page" :total="filtered.length" :page-size="pageSize" />
-      </template>
+      <UiTabs v-model="tab" class="min-w-0 gap-4">
+        <UiTabsList>
+          <UiTabsTrigger value="applications">Postulantes</UiTabsTrigger>
+          <UiTabsTrigger value="interviews">Entrevistas <UiBadge v-if="pendingCount">{{ pendingCount }}</UiBadge></UiTabsTrigger>
+        </UiTabsList>
+        <UiTabsContent value="applications" class="min-w-0 space-y-4">
+          <div class="flex flex-wrap gap-3">
+            <UiInputGroup class="min-w-56 flex-1">
+              <UiInputGroupAddon><SearchIcon /></UiInputGroupAddon>
+              <UiInputGroupInput v-model="search" placeholder="Buscar por nombre, contacto o puesto…" aria-label="Buscar postulaciones" />
+            </UiInputGroup>
+            <UiSelect v-model="opening">
+              <UiSelectTrigger aria-label="Convocatoria" class="w-full sm:w-72"><UiSelectValue /></UiSelectTrigger>
+              <UiSelectContent>
+                <UiSelectItem value="all">Todas las convocatorias</UiSelectItem>
+                <UiSelectItem v-for="o in data.openings" :key="o.id" :value="o.id">{{ o.title }} · {{ o.branch }}</UiSelectItem>
+              </UiSelectContent>
+            </UiSelect>
+            <UiSelect v-model="stage">
+              <UiSelectTrigger aria-label="Etapa" class="w-full sm:w-48"><UiSelectValue /></UiSelectTrigger>
+              <UiSelectContent>
+                <UiSelectItem value="all">Todas las etapas</UiSelectItem>
+                <UiSelectItem v-for="(label, key) in applicationStages" :key="key" :value="key">{{ label }}</UiSelectItem>
+              </UiSelectContent>
+            </UiSelect>
+          </div>
+          <UiEmpty v-if="!filtered.length" class="border">
+            <UiEmptyHeader>
+              <UiEmptyMedia variant="icon"><UsersIcon /></UiEmptyMedia>
+              <UiEmptyTitle>{{ records.length ? 'Sin coincidencias' : 'Aún no hay postulaciones' }}</UiEmptyTitle>
+              <UiEmptyDescription>{{ records.length ? 'Prueba con otros filtros.' : published.length ? 'Aquí aparecerán los registros manuales y las postulaciones del portal.' : 'Publica una convocatoria para recibir postulaciones.' }}</UiEmptyDescription>
+            </UiEmptyHeader>
+            <UiButton v-if="records.length" variant="outline" @click="reset()">Limpiar filtros</UiButton>
+            <UiButton v-else as-child variant="outline"><NuxtLink :to="published.length ? '/empleos' : '/seleccion/convocatorias'">{{ published.length ? 'Ver portal de empleos' : 'Ir a convocatorias' }}</NuxtLink></UiButton>
+          </UiEmpty>
+          <template v-else>
+            <div class="overflow-hidden rounded-xl border">
+              <UiTable>
+                <UiTableHeader>
+                  <UiTableRow><UiTableHead class="pl-4">Postulante</UiTableHead><UiTableHead>Convocatoria</UiTableHead><UiTableHead>Etapa</UiTableHead><UiTableHead>Recepción</UiTableHead></UiTableRow>
+                </UiTableHeader>
+                <UiTableBody>
+                  <UiTableRow v-for="item in visible" :key="item.id" class="cursor-pointer" @click="show(item.id)">
+                    <UiTableCell class="py-4 pl-4"><button class="font-medium hover:underline">{{ item.fullName }}</button><p class="text-muted-foreground">{{ item.candidate.email }}</p></UiTableCell>
+                    <UiTableCell>{{ jobs.get(item.openingId)?.title }}<p class="text-muted-foreground">{{ jobs.get(item.openingId)?.branch }}</p></UiTableCell>
+                    <UiTableCell><UiBadge :variant="item.status === 'SELECCIONADA' ? 'default' : 'secondary'">{{ applicationStages[item.status] }}</UiBadge></UiTableCell>
+                    <UiTableCell>{{ date.format(new Date(item.createdAt)) }}<p class="text-muted-foreground">{{ item.source }}</p></UiTableCell>
+                  </UiTableRow>
+                </UiTableBody>
+              </UiTable>
+            </div>
+            <OrganizationListPagination v-model="page" :total="filtered.length" :page-size="pageSize" />
+          </template>
+        </UiTabsContent>
+        <UiTabsContent value="interviews">
+          <RecruitmentInterviewAgenda :items="agenda" @show="show" />
+        </UiTabsContent>
+      </UiTabs>
       <UiSheet :open="!!current" @update:open="value => { if (!value && !busy) active = '' }">
         <UiSheetContent v-if="current" class="data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
           <UiSheetHeader class="border-b p-6">
@@ -161,6 +182,12 @@ async function review(selectForHire = false) {
               </UiButton>
             </div>
             <UiSeparator />
+            <RecruitmentInterviewManager
+              :key="current.id" :company-id="companyId" :application-id="current.id"
+              :stage="current.status" :name="current.fullName" :phone="current.phone"
+              :interviews="current.interviews" :interviewers="data.interviewers"
+              :disabled="busy" @saved="interviewSaved"
+            />
             <UiButton v-if="!current.contract && current.status !== 'SELECCIONADA'" class="w-full" :disabled="busy" @click="review(true)">
               <UserRoundCheckIcon /> Pasar a contratación
             </UiButton>

@@ -39,6 +39,7 @@ model User {
   approvals     Opening[] @relation("Approver")
 
   applicationEvents ApplicationEvent[]
+  interviews        Interview[]
   employees         Employee[]
   activationHash    String? @unique @map("activation_hash") @db.Char(64)
   activationUntil   DateTime? @map("activation_until") @db.Timestamptz(3)
@@ -175,11 +176,51 @@ model Application {
   status      ApplicationStatus @default(RECIBIDA)
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   history     ApplicationEvent[]
+  interviews  Interview[]
   contract    EmploymentContract?
 
   @@unique([openingId, candidateId])
   @@index([candidateId])
   @@map("applications")
+}
+
+enum InterviewMode {
+  PRESENCIAL
+  VIRTUAL
+  TELEFONICA
+}
+
+enum InterviewStatus {
+  PROGRAMADA
+  REALIZADA
+  CANCELADA
+}
+
+enum InterviewResult {
+  FAVORABLE
+  NO_FAVORABLE
+  NO_ASISTIO
+}
+
+model Interview {
+  id            String           @id @default(uuid()) @db.Uuid
+  applicationId String           @map("application_id") @db.Uuid
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewerId String           @map("interviewer_id") @db.Uuid
+  interviewer   User             @relation(fields: [interviewerId], references: [id], onDelete: Restrict)
+  scheduledAt   DateTime         @map("scheduled_at") @db.Timestamptz(3)
+  mode          InterviewMode
+  location      String           @db.VarChar(500)
+  notes         String           @db.VarChar(1000)
+  status        InterviewStatus  @default(PROGRAMADA)
+  result        InterviewResult?
+  feedback      String?          @db.VarChar(1000)
+  version       Int              @default(1)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([applicationId, scheduledAt])
+  @@map("interviews")
 }
 
 model ApplicationEvent {

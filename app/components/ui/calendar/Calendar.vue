@@ -11,13 +11,13 @@ import { computed, toRaw, toRef, watch } from 'vue'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { CalendarCell, CalendarCellTrigger, CalendarGrid, CalendarGridBody, CalendarGridHead, CalendarGridRow, CalendarHeadCell, CalendarHeader, CalendarHeading, CalendarNextButton, CalendarPrevButton } from '.'
 
-const props = withDefaults(defineProps<CalendarRootProps & { class?: HTMLAttributes['class'], layout?: LayoutTypes, yearRange?: DateValue[] }>(), {
+const props = withDefaults(defineProps<CalendarRootProps & { class?: HTMLAttributes['class'], layout?: LayoutTypes, yearRange?: DateValue[], markedDates?: Set<string> }>(), {
   modelValue: undefined,
   layout: undefined,
 })
 const emits = defineEmits<CalendarRootEmits>()
 
-const delegatedProps = reactiveOmit(props, 'class', 'layout', 'placeholder')
+const delegatedProps = reactiveOmit(props, 'class', 'layout', 'placeholder', 'markedDates')
 
 const placeholder = useVModel(props, 'placeholder', emits, {
   passive: true,
@@ -151,6 +151,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
             >
               <CalendarCellTrigger
                 :day="weekDate"
+                :class="props.markedDates?.has(weekDate.toString()) ? 'relative after:absolute after:bottom-0.5 after:size-1 after:rounded-full after:bg-current' : undefined"
                 :month="month.value"
               />
             </CalendarCell>
