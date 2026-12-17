@@ -29,8 +29,9 @@ const groups: { label: string, modules: MenuModule[] }[] = [
         title: 'Planillas',
         icon: WalletIcon,
         items: [
-          { title: 'Asistencia y tareo' },
           { title: 'Horarios y turnos', url: '/planillas/horarios' },
+          { title: 'Asistencia', url: '/planillas/asistencia' },
+          { title: 'Tareo', url: '/planillas/tareo' },
           { title: 'Periodos de pago' },
           { title: 'Remuneraciones' },
           { title: 'Boletas' },

@@ -4,6 +4,7 @@ import { buscarUbigeoInei } from '../../../../utils/ubigeo-inei'
 import { hashPassword, hashToken } from '../../../../utils/auth'
 import { openingContext } from '../../../../utils/openings'
 import { organizationId } from '../../../../utils/company'
+import { checkPeriod } from '../../../../utils/period-lock'
 import { applicationScope } from '../../../../utils/applications'
 
 function conflict(message: string): never {
@@ -29,6 +30,7 @@ export default defineEventHandler(async (event) => {
         },
       })
       if (!application) conflict('Solo puedes contratar desde una postulación seleccionada.')
+      await checkPeriod(tx, companyId, new Date(fields.startDate), fields.endDate ? new Date(fields.endDate) : null)
       const { opening, candidate: { email }, phone } = application
       const fullName = fields.fullName ?? application.fullName
       if (opening.title !== body.position || opening.area !== body.area || opening.branchId !== body.branchId) {

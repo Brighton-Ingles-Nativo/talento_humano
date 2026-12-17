@@ -5,8 +5,40 @@ import test from 'node:test'
 import { usePrisma, disconnectPrisma } from '../server/utils/prisma'
 import { normalizeDniDate, parseHire } from '../shared/utils/hiring.ts'
 import { calendarFor, type Planner } from '../shared/utils/schedules.ts'
+import { attendanceTemplate, readAttendance } from '../app/utils/attendanceExcel.ts'
+import { measure } from '../shared/utils/attendance.ts'
+import ExcelJS from 'exceljs'
+import { exportTareo } from '../app/utils/tareoExcel.ts'
+import { periodDates } from '../shared/utils/tareo.ts'
 import { DniperuService } from '../server/utils/dniperu-service'
 import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
+
+test('calcula semanas, quincenas y meses de tareo', () => {
+  assert.deepEqual(periodDates('2026-12-13', 'Semanal'), { start: '2026-12-07', end: '2026-12-13' })
+  assert.deepEqual(periodDates('2024-02-29', 'Quincenal'), { start: '2024-02-16', end: '2024-02-29' })
+  assert.deepEqual(periodDates('2026-12-01', 'Quincenal'), { start: '2026-12-01', end: '2026-12-15' })
+  assert.deepEqual(periodDates('2026-12-31', 'Mensual'), { start: '2026-12-01', end: '2026-12-31' })
+})
+
+test('procesa la plantilla de Excel y calcula las jornadas nocturnas', async () => {
+  const book = new ExcelJS.Workbook()
+  await book.xlsx.load(await attendanceTemplate())
+  const sheet = book.worksheets[0]!
+  sheet.addRow([1234567, new Date('2026-12-16'), 22 / 24, '02:00', '02:30', 6 / 24])
+  sheet.addRow(['01234567', '17/12/2026', '8:00', '', '', '17:00'])
+  const [first, second] = await readAttendance(await book.xlsx.writeBuffer())
+  assert.equal(first?.dni, '01234567')
+  assert.equal(first?.date, '2026-12-16')
+  assert.equal(second?.date, '2026-12-17')
+  assert.equal(second?.arrival, '08:00')
+  const night = { id: 'n', name: 'Noche', start: '22:00', end: '06:00', breakMinutes: 30 }
+  const summary = measure(first!, night, 1800)
+  assert.equal(summary.error, '')
+  assert.equal(summary.worked, 450)
+  assert.equal(summary.extra, 0)
+  assert.equal(measure(first!, night, 1600).error, 'Marcación futura')
+  assert.equal(measure({ arrival: '', departure: '', breakStart: '', breakEnd: '' }, night, 1500).absent, false)
+})
 
 const fields = {
   dni: '01234567', address: 'Domicilio ficticio', birthDate: '1995-01-01', startDate: '2026-12-16',
@@ -204,6 +236,107 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const restored = await load()
     assert.equal(restored.daysOff.length, 0)
     assert.equal(calendarFor(restored, restored.workers[0]!)(holiday.date)?.shift?.id, morning)
+    const attendance = '/api/attendance/' + companyId
+    const dayUrl = base + attendance + '?date=' + fields.startDate
+    const dayRow = async () => (await get(dayUrl)).find((r: { id: string }) => r.id === contract.id)
+    assert.equal((await fetch(dayUrl)).status, 401)
+    assert.equal((await dayRow()).status, 'Falta')
+    const marks = { line: 2, dni: fields.dni, date: fields.startDate, arrival: '05:15', breakStart: '09:00', breakEnd: '09:30', departure: '14:00' }
+    const batch = { action: 'import', rows: [marks] }
+    const preview = await post(attendance, { action: 'preview', rows: [marks, marks] }, token).then(r => r.json())
+    assert.equal(preview[0].error, '')
+    assert.match(preview[1].error, /repetida/)
+    assert.equal((await post(attendance, { ...batch, rows: [marks, { ...marks, dni: '00000000' }] }, token)).status, 400)
+    assert.equal((await dayRow()).version, 0)
+    assert.equal((await post(attendance, batch, token)).status, 200)
+    assert.equal((await post(attendance, batch, token)).status, 400)
+    const recorded = await dayRow()
+    assert.equal(recorded.metrics.late, 15)
+    assert.equal(recorded.metrics.extra, 45)
+    const request = (values: Record<string, string>) => {
+      const body = new FormData()
+      for (const [k, v] of Object.entries(values)) body.set(k, v)
+      return fetch(base + attendance + '/requests', { method: 'POST', headers: { authorization: 'Bearer ' + token }, body })
+    }
+    const overtimeRequest = { action: 'create', start: fields.startDate, contractId: contract.id, kind: 'EXTRA', reason: 'Prueba' }
+    const extra = await request(overtimeRequest).then(r => r.json())
+    assert.ok(extra.id)
+    assert.equal((await request({ action: 'APROBADA', id: extra.id })).status, 200)
+    const correction = { action: 'manual', version: 1, contractId: contract.id, rows: [{ ...marks, arrival: '05:00' }] }
+    assert.equal((await post(attendance, correction, token)).status, 400)
+    assert.equal((await post(attendance, { ...correction, reason: 'Corrección' }, token)).status, 200)
+    const updatedDay = await dayRow()
+    assert.equal(updatedDay.history[1].arrival, '05:15')
+    assert.equal(updatedDay.history[0].source, 'Manual')
+    assert.equal(updatedDay.records[0].outdated, true)
+    const week = await get(base + attendance + '/week')
+    assert.equal(week.latest, fields.startDate)
+    assert.equal(week.start, '2026-12-14')
+    const weekRows = week.rows.filter((r: { id: string }) => r.id === contract.id)
+    assert.equal(weekRows.length, 5)
+    assert.equal(weekRows[0].history.length, 2)
+    assert.equal(weekRows[0].shift.start, '05:00')
+    assert.equal(weekRows[1].history.length, 0)
+    assert.equal(weekRows[1].records.length, 0)
+    const previousWeek = await get(base + attendance + '/week?date=2026-12-08')
+    assert.equal(previousWeek.rows.length, 0)
+    const absence = await request({ ...overtimeRequest, contractId: newcomer.id, kind: 'MEDICO', end: fields.startDate }).then(r => r.json())
+    assert.equal((await request({ action: 'APROBADA', id: absence.id })).status, 200)
+    assert.equal((await get(dayUrl)).find((r: { id: string }) => r.id === newcomer.id).status, 'Descanso médico')
+    const prior = '2026-12-13'
+    await db.employmentContract.update({ where: { id: contract.id }, data: { startDate: new Date(prior) } })
+    const sunday = { ...override, date: prior, shiftId: morning }
+    await write(sunday)
+    const tareo = '/api/tareo/' + companyId
+    const loadTimesheet = () => get(base + tareo)
+    const open = { action: 'ABRIR', date: prior, frequency: 'Semanal' }
+    assert.equal((await post(tareo, open)).status, 401)
+    assert.equal((await post(tareo, open, token)).status, 200)
+    assert.equal((await post(tareo, { ...open, frequency: 'Mensual' }, token)).status, 409)
+    const act = async (action: string, expected = 200, reason = '') => {
+      const info = await loadTimesheet()
+      const response = await post(tareo, { action, reason, id: info.selected, version: info.periods[0].version,
+        fingerprint: info.report.fingerprint, key: info.report.issues[0]?.key }, token)
+      assert.equal(response.status, expected, (await response.text()).slice(0, 200))
+    }
+    assert.equal((await loadTimesheet()).report.rows[0].absent, 1)
+    await act('VALIDAR', 409)
+    await act('REVISAR', 200, 'Falta confirmada')
+    await act('VALIDAR')
+    const imported = { ...batch, rows: [{ ...marks, date: prior }] }
+    assert.equal((await post(attendance, imported, token)).status, 200)
+    assert.equal((await loadTimesheet()).changed, true)
+    await act('APROBAR', 409)
+    const overtime = await request({ ...overtimeRequest, start: prior }).then(r => r.json())
+    await act('VALIDAR', 409)
+    assert.equal((await request({ action: 'APROBADA', id: overtime.id })).status, 200)
+    await act('VALIDAR')
+    await act('APROBAR')
+    await act('CERRAR')
+    const frozen = await loadTimesheet()
+    const total = frozen.report.rows[0]
+    assert.equal(total.days, 1)
+    assert.equal(total.ordinary, 450)
+    assert.equal(total.extra, 45)
+    assert.equal(total.lateMinutes, 15)
+    const file = new ExcelJS.Workbook()
+    await file.xlsx.load(await exportTareo([total], [], prior, 'CERRADO', 'Prueba'))
+    assert.equal(file.worksheets[0]!.getCell('A3').value, total.name)
+    assert.equal(file.worksheets[0]!.getCell('H3').numFmt, '[h]:mm')
+    assert.deepEqual(file.worksheets[0]!.getCell('H3').value, new Date('1899-12-30T00:45:00Z'))
+    await write({ ...sunday, shiftId: null }, 409)
+    await write({ ...holiday, date: prior }, 409)
+    assert.equal((await post(attendance, imported, token)).status, 409)
+    const fix = { ...correction, rows: [{ ...marks, date: prior, departure: '13:00' }], reason: 'Corrección' }
+    assert.equal((await post(attendance, fix, token)).status, 409)
+    assert.equal((await request({ ...overtimeRequest, start: prior })).status, 409)
+    await act('REABRIR', 400)
+    await act('REABRIR', 200, 'Corrección autorizada')
+    assert.equal((await post(attendance, fix, token)).status, 200)
+    const reopened = await loadTimesheet()
+    assert.equal(reopened.report.rows[0].extra, 0)
+    assert.equal(reopened.events[0].reason, 'Corrección autorizada')
+    await db.employmentContract.update({ where: { id: contract.id }, data: { startDate: new Date(fields.startDate) } })
     const saved = await db.user.findUniqueOrThrow({ where: { id: account.id } })
     assert.equal(saved.roleId, account.roleId)
     assert.equal(saved.passwordHash, account.passwordHash)

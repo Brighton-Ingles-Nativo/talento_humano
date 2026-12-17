@@ -1,6 +1,7 @@
+import { checkPeriod } from '../../utils/period-lock'
 import { organizationId, requireCompanySession } from '../../utils/company'
 import { loadPlanner } from '../../utils/schedules'
-import { activeOn, calendarFor, dayKinds, duration, moveDay, overlaps, sameGroup, validDay } from '#shared/utils/schedules'
+import { activeOn, calendarFor, dayKinds, duration, isoDay, moveDay, overlaps, sameGroup, validDay } from '#shared/utils/schedules'
 
 function reject(message: string, statusCode = 400): never {
   throw createError({ statusCode, message })
@@ -20,6 +21,7 @@ export default defineEventHandler(async (event) => {
       if (action === 'dayOff' || action === 'removeDayOff') {
         const previous = data.daysOff.find(d => d.id === id)
         if ((action === 'removeDayOff' || id !== undefined) && !previous) reject('Fecha no disponible.', 404)
+        if (previous) await checkPeriod(tx, companyId, new Date(previous.date), new Date(previous.date))
         if (action === 'removeDayOff') {
           await tx.companyDayOff.delete({ where: { id, companyId } })
         }
@@ -28,6 +30,7 @@ export default defineEventHandler(async (event) => {
             reject('Revisa la fecha, el tipo y el nombre del día.')
           }
           const fields = { date: new Date(date), name, kind: input.kind }
+          await checkPeriod(tx, companyId, fields.date, fields.date)
           if (previous) await tx.companyDayOff.update({ where: { id, companyId }, data: fields })
           else await tx.companyDayOff.create({ data: { companyId, ...fields } })
         }
@@ -92,6 +95,7 @@ export default defineEventHandler(async (event) => {
       }
       if (!validDay(date)) reject('Selecciona una fecha válida.')
       const since = new Date(date)
+      await checkPeriod(tx, companyId, since, since)
       if (action === 'default' || action === 'assign') {
         if (scheduleId !== null && !schedule(scheduleId)) reject('Horario no disponible.')
       }
@@ -122,9 +126,22 @@ export default defineEventHandler(async (event) => {
       }
       // Internal cycle edges are validated on creation. Check every transition affected by this change.
       const saved = await loadPlanner(tx, companyId)
+      const laterClosures = action === 'exception' ? [] : await tx.timesheetPeriod.findMany({
+        where: { companyId, status: 'CERRADO', start: { gt: since } }, select: { start: true, end: true },
+      })
+      const original = new Map(data.workers.map(w => [w.id, w]))
       for (const w of saved.workers) {
         if (action === 'default' ? !sameGroup(w, { branchId, area }) : !ids.includes(w.id)) continue
         const at = calendarFor(saved, w)
+        if (laterClosures.length) {
+          const before = calendarFor(data, original.get(w.id)!)
+          for (const period of laterClosures) {
+            const end = isoDay(period.end)
+            for (let d = isoDay(period.start); d <= end; d = moveDay(d, 1)) {
+              if (JSON.stringify(before(d)) !== JSON.stringify(at(d))) reject('El horario modificaría un tareo cerrado el ' + d, 409)
+            }
+          }
+        }
         const boundaries = new Set([
           date, ...w.assignments.map(r => r.since), ...saved.defaults.filter(r => sameGroup(w, r)).map(r => r.since),
           ...w.exceptions.flatMap(e => [e.date, moveDay(e.date, 1)]),

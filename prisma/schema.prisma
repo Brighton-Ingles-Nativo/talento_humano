@@ -20,6 +20,10 @@ model Role {
 }
 
 model User {
+  timesheetEvents  TimesheetEvent[]
+  punches          AttendanceEntry[]
+  requests         AttendanceRequest[] @relation("Requested")
+  decisions        AttendanceRequest[] @relation("Decided")
   id            String        @id @default(uuid()) @db.Uuid
   username      String        @unique @db.VarChar(100)
   email         String        @unique @db.VarChar(254)
@@ -86,6 +90,7 @@ model Company {
   shifts        WorkShift[]
   schedules     WorkSchedule[]
   daysOff       CompanyDayOff[]
+  periods       TimesheetPeriod[]
 
   @@map("companies")
 }
@@ -263,6 +268,8 @@ model Employee {
 }
 
 model EmploymentContract {
+  punches       AttendanceEntry[]
+  requests      AttendanceRequest[]
   assignments   ScheduleAssignment[]
   exceptions    ShiftException[]
   id            String      @id @default(uuid()) @db.Uuid
@@ -283,6 +290,81 @@ model EmploymentContract {
   @@index([employeeId])
   @@index([branchId])
   @@map("employment_contracts")
+}
+
+model TimesheetPeriod {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  start       DateTime @db.Date
+  end         DateTime @db.Date
+  frequency   String   @db.VarChar(15)
+  status      String   @default("ABIERTO") @db.VarChar(15)
+  version     Int      @default(1)
+  fingerprint String?
+  snapshot    Json?
+  events      TimesheetEvent[]
+
+  @@unique([companyId, start])
+  @@map("timesheet_periods")
+}
+
+model TimesheetEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  periodId  String   @db.Uuid
+  period    TimesheetPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  authorId  String   @db.Uuid
+  author    User     @relation(fields: [authorId], references: [id])
+  action    String   @db.VarChar(20)
+  reason    String   @db.Text
+  reviewKey String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([periodId, createdAt])
+  @@map("timesheet_events")
+}
+
+model AttendanceEntry {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  version    Int
+  arrival    String   @db.VarChar(5)
+  breakStart String   @db.VarChar(5)
+  breakEnd   String   @db.VarChar(5)
+  departure  String   @db.VarChar(5)
+  source     String   @db.VarChar(12)
+  reason     String   @db.VarChar(500)
+  authorId   String   @db.Uuid
+  author     User     @relation(fields: [authorId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([contractId, date, version])
+  @@map("attendance_entries")
+}
+
+model AttendanceRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  contractId String    @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  start      DateTime  @db.Date
+  end        DateTime  @db.Date
+  kind       String    @db.VarChar(20)
+  reason     String    @db.VarChar(500)
+  minutes    Int       @default(0)
+  version    Int       @default(0)
+  path       String?
+  status     String    @default("PENDIENTE") @db.VarChar(12)
+  authorId   String    @db.Uuid
+  author     User      @relation("Requested", fields: [authorId], references: [id])
+  reviewerId String?   @db.Uuid
+  reviewer   User?     @relation("Decided", fields: [reviewerId], references: [id])
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  reviewedAt DateTime? @db.Timestamptz(3)
+
+  @@index([contractId, start, end])
+  @@map("attendance_requests")
 }
 
 model CompanyDayOff {
