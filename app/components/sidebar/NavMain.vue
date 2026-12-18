@@ -38,7 +38,9 @@ const groups: { label: string, modules: MenuModule[] }[] = [
           //{ title: 'Historial' },
         ],
       },
-      { title: 'Capacitación', icon: GraduationCapIcon, items: [] },
+      { title: 'Capacitación', icon: GraduationCapIcon, items: [
+        { title: 'Catálogo de cursos', url: '/capacitacion/cursos' },
+      ] },
       { title: 'Evaluación de desempeño', icon: ClipboardCheckIcon, items: [] },
       { title: 'Bienestar', icon: HeartHandshakeIcon, items: [] },
     ],

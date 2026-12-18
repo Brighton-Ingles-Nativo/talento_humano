@@ -12,6 +12,63 @@ import { exportTareo } from '../app/utils/tareoExcel.ts'
 import { closingConditions, periodDates } from '../shared/utils/tareo.ts'
 import { DniperuService } from '../server/utils/dniperu-service'
 import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
+import { removeEmptyTestDirectory } from './upload-cleanup.ts'
+
+async function checkTraining(base: string, companyId: string, token: string, employeeId: string) {
+  const url = base + '/api/courses/' + companyId
+  const headers = { authorization: 'Bearer ' + token }
+  const catalog = () => fetch(url, { headers }).then(r => r.json())
+  const mine = () => fetch(url + '/mine', { headers }).then(r => r.json())
+  const write = async (body: object, expected = 200) => {
+    const current = (await catalog()).courses[0]
+    const result = await fetch(url, {
+      headers: { ...headers, 'content-type': 'application/json' }, method: 'POST',
+      body: JSON.stringify({ id: current?.id, version: current?.version, ...body }),
+    })
+    assert.equal(result.status, expected, (await result.text()).slice(0, 180))
+  }
+  assert.equal((await fetch(url)).status, 401)
+  assert.equal((await fetch(url.replace(companyId, randomUUID()), { headers })).status, 404)
+  await write({ action: 'create', title: 'Inducción temporal', category: 'Inducción' })
+  const publish = { action: 'status', status: 'PUBLICADO' }
+  const assign = { action: 'assign', employees: [employeeId] }
+  await write(publish, 400)
+  await write(assign, 409)
+  await write({ action: 'addNode', kind: 'MODULO', title: 'Bienvenida' })
+  const parentId = (await catalog()).courses[0].nodes[0].id
+  await write({ action: 'addNode', kind: 'MODULO', parentId, title: 'Nivel inválido' }, 400)
+  await write({ action: 'addNode', kind: 'LECCION', parentId, title: 'Introducción' })
+  const draft = (await catalog()).courses[0]
+  const nodeId = draft.nodes.find((n: { kind: string }) => n.kind === 'LECCION').id
+  const form = new FormData()
+  form.set('nodeId', nodeId)
+  form.set('version', String(draft.version))
+  const pdf = '%PDF-1.4\n%%EOF'
+  form.set('file', new Blob([pdf], { type: 'application/pdf' }), 'material.pdf')
+  const upload = await fetch(url + '/materials', { headers, method: 'POST', body: form })
+  assert.equal(upload.status, 200, (await upload.text()).slice(0, 200))
+  await write(publish)
+  assert.equal((await mine()).length, 0)
+  await write({ ...assign, employees: [employeeId, randomUUID()] }, 400)
+  await write(assign)
+  await write(assign)
+  const personal = await mine()
+  assert.equal(personal.length, 1)
+  const file = personal[0].course.nodes.find((n: { id: string }) => n.id === nodeId).materials[0]
+  assert.ok(!('path' in file))
+  assert.equal(await fetch(url + '/materials/' + file.id, { headers }).then(r => r.text()), pdf)
+  await write({ action: 'removeNode', nodeId }, 409)
+  await write({ action: 'status', status: 'ARCHIVADO' })
+  assert.equal((await mine()).length, 0)
+  await write({ action: 'status', status: 'BORRADOR' })
+  await write({ action: 'unassign', employees: [employeeId] })
+  await write({ action: 'removeFile', nodeId, fileId: file.id })
+  await write({ action: 'delete' })
+  assert.equal((await catalog()).courses.length, 0)
+  for (const parts of [['capacitaciones', draft.id], ['capacitaciones'], []]) {
+    await removeEmptyTestDirectory('company', companyId, ...parts)
+  }
+}
 
 test('distingue una salida pendiente de un refrigerio sin registrar', () => {
   const marks = { arrival: '14:03', breakStart: '', breakEnd: '', departure: '' }
@@ -196,6 +253,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const existing = await post(link, { ...input, dni: '12345678', accountId: account.id, contractType: 'Indefinido', endDate: '' }, token).then(r => r.json())
     assert.equal(existing.activation, null)
     assert.equal(existing.completed, true)
+    await checkTraining(base, companyId, token, existing.employeeId)
     const after = await load()
     const newcomer = after.workers.find(w => w.id !== contract.id)!
     const at = calendarFor(after, newcomer)

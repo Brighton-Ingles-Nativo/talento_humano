@@ -70,6 +70,7 @@ model UserSession {
 }
 
 model Company {
+  courses       Course[]
   id            String    @id @default(uuid()) @db.Uuid
   ruc           String    @unique @db.VarChar(11)
   legalName     String    @map("legal_name") @db.VarChar(200)
@@ -250,6 +251,7 @@ model ApplicationEvent {
 }
 
 model Employee {
+  enrollments CourseEnrollment[]
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -267,6 +269,65 @@ model Employee {
   @@unique([companyId, dni])
   @@unique([companyId, userId])
   @@map("employees")
+}
+
+model Course {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title       String   @db.VarChar(180)
+  category    String   @db.VarChar(80)
+  description String   @db.Text
+  status      String   @default("BORRADOR") @db.VarChar(16)
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  nodes       CourseNode[]
+  enrollments CourseEnrollment[]
+
+  @@unique([companyId, title])
+  @@map("courses")
+}
+
+model CourseNode {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @db.Uuid
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  parentId  String?  @db.Uuid
+  parent    CourseNode? @relation("Outline", fields: [parentId], references: [id], onDelete: Cascade)
+  children  CourseNode[] @relation("Outline")
+  kind      String   @db.VarChar(12)
+  title     String   @db.VarChar(180)
+  content   String   @db.Text
+  position  Int
+  materials CourseMaterial[]
+
+  @@index([courseId, parentId, position])
+  @@map("course_nodes")
+}
+
+model CourseMaterial {
+  id        String   @id @db.Uuid
+  nodeId    String   @db.Uuid
+  node      CourseNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(240)
+  path      String   @db.Text
+  size      Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([nodeId])
+  @@map("course_materials")
+}
+
+model CourseEnrollment {
+  courseId   String   @db.Uuid
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  employeeId String   @db.Uuid
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([courseId, employeeId])
+  @@index([employeeId])
+  @@map("course_enrollments")
 }
 
 model EmploymentContract {
