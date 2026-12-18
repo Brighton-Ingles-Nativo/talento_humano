@@ -2,7 +2,7 @@
 import { ChevronLeftIcon, ChevronRightIcon, ClockIcon, RefreshCwIcon, CalendarDaysIcon, ListIcon, ClipboardCheckIcon } from '@lucide/vue'
 import { useIntervalFn } from '@vueuse/core'
 import { toast } from 'vue-sonner'
-import { blankMarks, clocks, clockLabels, prettyMinutes, requestKinds } from '#shared/utils/attendance'
+import { blankMarks, clocks, clockLabels, clockNames, missingClocks, prettyMinutes, requestKinds } from '#shared/utils/attendance'
 import { limaTime } from '#shared/utils/interviews'
 import { moveDay, validDay, monday, weekdays } from '#shared/utils/schedules'
 
@@ -102,6 +102,9 @@ watch(tab, () => { filter.value = 'all' })
 useIntervalFn(() => { if (!selected.value && !busy.value && days.value.includes(today())) refresh() }, 60000)
 
 const form = ref(blankMarks())
+const correction = computed(() => route.query.corregir === 'marcas' && !!route.query.tareo
+  && current.value?.id === route.query.contrato && current.value?.date === route.query.fecha && !!current.value?.metrics.incomplete)
+const missing = computed(() => correction.value ? missingClocks(form.value) : [])
 const reason = ref('')
 const version = ref(0)
 const busy = ref(false)
@@ -127,6 +130,11 @@ function show(row: Row, view = 'summary') {
 async function save(action: string, id = '') {
   const row = current.value
   if (busy.value || !row) return
+  const returnToPeriod = action === 'manual' && correction.value
+  if (returnToPeriod && missing.value.length) {
+    message.value = 'Falta registrar ' + clockNames(form.value) + '.'
+    return
+  }
   busy.value = true
   message.value = ''
   try {
@@ -145,6 +153,7 @@ async function save(action: string, id = '') {
     selected.value = ''
     toast.success('Asistencia actualizada')
     await refresh()
+    if (returnToPeriod) await navigateTo({ path: '/planillas/tareo', query: { periodo: route.query.tareo } }, { replace: true })
   }
   catch (e) {
     message.value = (e as { data?: { message?: string } }).data?.message ?? 'No se pudo guardar.'
@@ -171,7 +180,7 @@ watch(rows, (items) => {
   const item = items.find(r => r.date === requested.value && r.id === route.query.contrato)
   if (item) {
     linked = true
-    show(item, pending(item).length ? 'requests' : 'summary')
+    show(item, route.query.corregir === 'marcas' && item.metrics.incomplete ? 'marks' : pending(item).length ? 'requests' : 'summary')
   }
 }, { immediate: true })
 function imported(day: string) {
@@ -355,16 +364,21 @@ function imported(day: string) {
               </UiButton>
             </UiTabsContent>
             <UiTabsContent value="marks">
+              <div v-if="correction && current.history[0]" class="mb-4 rounded-lg border bg-muted p-3 text-sm">
+                <strong>Completa la marcación de {{ clockNames(current.history[0]) }}</strong>
+                <p>Usa la hora real confirmada, escribe el motivo y guarda para volver al tareo.</p>
+              </div>
               <form class="space-y-4" @submit.prevent="save('manual')">
                 <fieldset :disabled="current.locked" class="space-y-4">
                 <div class="grid grid-cols-2 gap-3">
                   <UiField v-for="(k, i) in clocks" :key="k">
-                    <UiFieldLabel :for="k">{{ clockLabels[i] }}</UiFieldLabel><UiInput :id="k" v-model="form[k]" type="time" />
+                    <UiFieldLabel :for="k">{{ clockLabels[i] }} <span v-if="missing.includes(k)" class="text-destructive">Pendiente</span></UiFieldLabel>
+                    <UiInput :id="k" v-model="form[k]" type="time" :aria-invalid="missing.includes(k)" :required="missing.includes(k)" />
                   </UiField>
                 </div>
                 <p class="text-xs text-muted-foreground">Hora de Lima. Si no registras el refrigerio se descontará el tiempo previsto en el turno.</p>
                 <UiField v-if="version"><UiFieldLabel for="correction">Motivo de la corrección</UiFieldLabel><UiTextarea id="correction" v-model="reason" required maxlength="500" /></UiField>
-                <UiButton type="submit" :disabled="busy"><ClockIcon /> Guardar marcaciones</UiButton>
+                <UiButton type="submit" :disabled="busy"><ClockIcon /> {{ correction ? 'Guardar y volver al tareo' : 'Guardar marcaciones' }}</UiButton>
                 </fieldset>
               </form>
             </UiTabsContent>

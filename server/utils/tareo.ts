@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../generated/prisma/client'
 import { attendanceDay } from './attendance'
-import { isoDay } from '#shared/utils/schedules'
-import { prettyMinutes, requestKinds } from '#shared/utils/attendance'
+import { isoDay, moveDay } from '#shared/utils/schedules'
+import { clockNames, prettyMinutes, requestKinds } from '#shared/utils/attendance'
 import type { Timesheet, TimesheetRow, TimesheetIssue } from '#shared/utils/tareo'
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -17,6 +17,7 @@ export async function calculateTareo(db: Prisma.TransactionClient, companyId: st
   const issues: TimesheetIssue[] = []
   const evidence: string[] = []
   let unfinished = 0
+  let lastFinish = ''
   for (const day of days) {
     const { id, name, dni, area, branch, position, metrics, date, shift } = day
     const row = totals.get(id) ?? {
@@ -27,9 +28,9 @@ export async function calculateTareo(db: Prisma.TransactionClient, companyId: st
     const records = day.records.filter(r => !r.outdated)
     const source = digest([id, date, day.version, day.label, day.dayKind, shift, records.map(r => [r.id, r.status]).sort()])
     evidence.push(source)
-    function issue(message: string, decision = '') {
+    function issue(message: string, decision = '', detail?: Pick<TimesheetIssue, 'missing' | 'marked'>) {
       const key = digest([source, message])
-      issues.push({ contractId: id, date, name, message, key, decision, resolved: !!decision && reviewed.has(key) })
+      issues.push({ contractId: id, date, name, message, key, decision, resolved: !!decision && reviewed.has(key), ...detail })
     }
     if (day.dayKind === 'FERIADO') row.holidays++
     if (day.dayKind === 'NO_LABORABLE') row.nonWorking++
@@ -53,8 +54,19 @@ export async function calculateTareo(db: Prisma.TransactionClient, companyId: st
       if (r.status === 'PENDIENTE') issue(requestKinds[r.kind] + ' pendiente de aprobación')
     }
     if (day.missing && !leave) issue('Sin horario asignado')
-    if (!day.finished && !leave) unfinished++
-    if (metrics.incomplete) issue('Marcación incompleta')
+    if (!day.finished && !leave && shift) {
+      unfinished++
+      const finish = (shift.end < shift.start ? moveDay(date, 1) : date) + ' ' + shift.end
+      if (finish > lastFinish) lastFinish = finish
+    }
+    if (metrics.incomplete) {
+      const m = day.history[0]!
+      issue('Marcación incompleta', '', {
+        missing: clockNames(m),
+        marked: [m.arrival && 'Entrada ' + m.arrival, m.breakStart && 'Inicio de refrigerio ' + m.breakStart,
+          m.breakEnd && 'Fin de refrigerio ' + m.breakEnd, m.departure && 'Salida ' + m.departure].filter(Boolean).join(' · '),
+      })
+    }
     if (metrics.has && !shift) issue('Trabajo sin turno programado')
     if (metrics.has && leave) issue('Marcaciones durante un permiso o descanso médico')
     if (!day.justified && !leave) {
@@ -66,7 +78,7 @@ export async function calculateTareo(db: Prisma.TransactionClient, companyId: st
     }
   }
   const rows = [...totals.values()].sort((a, b) => a.id.localeCompare(b.id))
-  return { rows, issues, unfinished, fingerprint: digest([rows, unfinished, evidence.sort(), issues.map(i => [i.key, i.resolved]).sort()]) }
+  return { rows, issues, unfinished, lastFinish, fingerprint: digest([rows, unfinished, evidence.sort(), issues.map(i => [i.key, i.resolved]).sort()]) }
 }
 
 export const eventSelect = {

@@ -98,6 +98,14 @@ Actualmente, para modificar un turno u horario en uso, RR. HH. debe duplicarlo y
 - Reflejar los cambios automáticamente en Programación, respetando la vigencia de cada contrato, las excepciones por día y las reasignaciones posteriores.
 - Conservar las versiones anteriores para que la consulta de cualquier fecha previa muestre la programación que regía ese día.
 
+##### Claridad de las incidencias que impiden el cierre del tareo (pendiente de evaluación con RR. HH.)
+
+En una jornada con entrada registrada y sin salida, el aviso «Marcación incompleta» y la acción «Ver asistencia» dificultaron identificar qué dato faltaba. La ficha de la incidencia ya identifica la marcación pendiente y permite abrir el formulario de corrección.
+
+Validar con RR. HH. si conviene mostrar también en el resumen del tareo qué impide el cierre, a qué trabajador y fecha corresponde cada incidencia y qué acción permite resolverla. Por ejemplo, «Falta registrar la salida» junto a «Registrar salida». La hora de salida programada sirve de referencia y debe distinguirse de la hora real confirmada.
+
+Comprobar si, después de guardar la corrección, resulta claro qué pendientes quedan o si ya se puede validar el periodo.
+
 ### 2.2. Selección de personal (ATS)
 
 **Objetivo:** centralizar las convocatorias, postulaciones y etapas de contratación, incluyendo la página web corporativa.

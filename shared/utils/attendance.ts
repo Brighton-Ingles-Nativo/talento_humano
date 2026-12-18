@@ -3,6 +3,12 @@ import type { Shift } from './schedules'
 export const clocks = ['arrival', 'breakStart', 'breakEnd', 'departure'] as const
 export const clockLabels = ['Entrada', 'Inicio refrigerio', 'Fin refrigerio', 'Salida']
 export type Marks = Record<typeof clocks[number], string>
+export function missingClocks(m: Marks) {
+  return clocks.filter(k => !m[k] && (k === 'arrival' || k === 'departure' || !!m.breakStart || !!m.breakEnd))
+}
+export function clockNames(m: Marks) {
+  return missingClocks(m).map(k => clockLabels[clocks.indexOf(k)]!.toLowerCase()).join(' y ')
+}
 export type ImportRow = Marks & { dni: string, date: string, line: number }
 export const blankMarks = (): Marks => ({ arrival: '', breakStart: '', breakEnd: '', departure: '' })
 export const requestKinds = { PERMISO: 'Permiso', MEDICO: 'Descanso médico', EXTRA: 'Horas extras', JUSTIFICACION: 'Justificación' }

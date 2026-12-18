@@ -6,12 +6,28 @@ import { usePrisma, disconnectPrisma } from '../server/utils/prisma'
 import { normalizeDniDate, parseHire } from '../shared/utils/hiring.ts'
 import { calendarFor, type Planner } from '../shared/utils/schedules.ts'
 import { attendanceTemplate, readAttendance } from '../app/utils/attendanceExcel.ts'
-import { measure } from '../shared/utils/attendance.ts'
+import { clockNames, measure } from '../shared/utils/attendance.ts'
 import ExcelJS from 'exceljs'
 import { exportTareo } from '../app/utils/tareoExcel.ts'
-import { periodDates } from '../shared/utils/tareo.ts'
+import { closingConditions, periodDates } from '../shared/utils/tareo.ts'
 import { DniperuService } from '../server/utils/dniperu-service'
 import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
+
+test('distingue una salida pendiente de un refrigerio sin registrar', () => {
+  const marks = { arrival: '14:03', breakStart: '', breakEnd: '', departure: '' }
+  assert.equal(clockNames(marks), 'salida')
+  assert.equal(clockNames({ ...marks, departure: '19:00' }), '')
+  assert.equal(clockNames({ ...marks, departure: '19:00', breakStart: '16:00' }), 'fin refrigerio')
+})
+
+test('el cierre espera al fin del periodo y al último turno nocturno', () => {
+  const report = { rows: [], issues: [], unfinished: 1, lastFinish: '2026-12-21 06:00', fingerprint: '' }
+  const before = closingConditions(report, '2026-12-20', '2026-12-20 23:59')
+  assert.equal(before.ended, false)
+  assert.equal(before.earliest, '2026-12-21 06:00')
+  assert.equal(closingConditions(report, '2026-12-20', '2026-12-21 00:00').ready, false)
+  assert.equal(closingConditions({ ...report, unfinished: 0 }, '2026-12-20', '2026-12-21 06:01').ready, false)
+})
 
 test('calcula semanas, quincenas y meses de tareo', () => {
   assert.deepEqual(periodDates('2026-12-13', 'Semanal'), { start: '2026-12-07', end: '2026-12-13' })
@@ -292,7 +308,18 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const loadTimesheet = () => get(base + tareo)
     const open = { action: 'ABRIR', date: prior, frequency: 'Semanal' }
     assert.equal((await post(tareo, open)).status, 401)
+    const accidental = await post(tareo, { ...open, date: '2026-12-21' }, token).then(r => r.json())
+    const edit = { ...open, action: 'EDITAR', id: accidental.id, version: 1, date: '2026-12-16' }
+    assert.equal((await post(tareo, edit, token)).status, 200)
+    const corrected = await loadTimesheet()
+    assert.equal(corrected.periods[0].start, '2026-12-14')
+    assert.equal(corrected.events[0].action, 'EDITAR')
+    assert.equal(corrected.report.rows.length, 2)
+    assert.equal((await post(tareo, { ...edit, action: 'ELIMINAR' }, token)).status, 409)
     assert.equal((await post(tareo, open, token)).status, 200)
+    assert.equal((await post(tareo, { ...edit, version: 2, date: prior }, token)).status, 409)
+    assert.equal((await post(tareo, { ...edit, version: 2, action: 'ELIMINAR' }, token)).status, 200)
+    assert.equal((await dayRow()).history.length, 2)
     assert.equal((await post(tareo, { ...open, frequency: 'Mensual' }, token)).status, 409)
     const act = async (action: string, expected = 200, reason = '') => {
       const info = await loadTimesheet()
@@ -301,8 +328,11 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       assert.equal(response.status, expected, (await response.text()).slice(0, 200))
     }
     assert.equal((await loadTimesheet()).report.rows[0].absent, 1)
+    assert.equal((await loadTimesheet()).conditions.pending, 1)
+    assert.equal((await loadTimesheet()).conditions.ready, false)
     await act('VALIDAR', 409)
     await act('REVISAR', 200, 'Falta confirmada')
+    assert.equal((await loadTimesheet()).conditions.ready, true)
     await act('VALIDAR')
     const imported = { ...batch, rows: [{ ...marks, date: prior }] }
     assert.equal((await post(attendance, imported, token)).status, 200)
@@ -315,6 +345,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     await act('APROBAR')
     await act('CERRAR')
     const frozen = await loadTimesheet()
+    assert.equal((await post(tareo, { action: 'ELIMINAR', id: frozen.selected, version: frozen.periods[0].version }, token)).status, 409)
     const total = frozen.report.rows[0]
     assert.equal(total.days, 1)
     assert.equal(total.ordinary, 450)

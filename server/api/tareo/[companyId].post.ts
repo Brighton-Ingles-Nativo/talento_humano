@@ -1,6 +1,6 @@
 import { attendanceContext, attendanceError } from '../../utils/attendance'
 import { calculateTareo, eventSelect } from '../../utils/tareo'
-import { periodDates } from '#shared/utils/tareo'
+import { closingConditions, periodDates } from '#shared/utils/tareo'
 import { limaTime } from '#shared/utils/interviews'
 import { isoDay } from '#shared/utils/schedules'
 
@@ -9,23 +9,43 @@ export default defineEventHandler(async (event) => {
   const body = await readBody(event)
   const action = body?.action
   const reason = typeof body?.reason === 'string' ? body.reason.trim() : ''
-  if (!['ABRIR', 'VALIDAR', 'APROBAR', 'CERRAR', 'REABRIR', 'REVISAR'].includes(action)) attendanceError('Acción inválida.')
+  if (!['ABRIR', 'EDITAR', 'ELIMINAR', 'VALIDAR', 'APROBAR', 'CERRAR', 'REABRIR', 'REVISAR'].includes(action)) attendanceError('Acción inválida.')
   if (['REABRIR', 'REVISAR'].includes(action) && (!reason || reason.length > 500)) attendanceError('Indica el motivo de la decisión.')
   try {
     return await usePrisma().$transaction(async (tx) => {
-      if (action === 'ABRIR') {
+      const editing = action === 'EDITAR' || action === 'ELIMINAR'
+      if (action !== 'ABRIR' && (typeof body.id !== 'string' || !/^[\da-f-]{36}$/i.test(body.id))) attendanceError('Periodo inválido.')
+      const current = editing ? await tx.timesheetPeriod.findFirst({
+        where: { companyId, id: body.id, status: 'ABIERTO', payEvents: { none: {} }, events: { none: { action: 'CERRAR' } } },
+      }) : null
+      if (editing) {
+        if (!current || current.version !== body.version) attendanceError('Actualiza el tareo. Solo se pueden modificar periodos abiertos sin cierres anteriores.', 409)
+        if (action === 'ELIMINAR') {
+          return tx.timesheetPeriod.delete({ where: { id: current.id, version: current.version }, select: { id: true } })
+        }
+      }
+      if (action === 'ABRIR' || action === 'EDITAR') {
         const dates = periodDates(body.date, body.frequency)
         if (!dates) attendanceError('Revisa el periodo.')
         const start = new Date(dates.start)
         const end = new Date(dates.end)
-        const overlap = await tx.timesheetPeriod.findFirst({ where: { companyId, start: { lte: end }, end: { gte: start } } })
+        const overlap = await tx.timesheetPeriod.findFirst({ where: { companyId, ...(editing && { id: { not: body.id } }), start: { lte: end }, end: { gte: start } } })
         if (overlap) attendanceError('Ya existe un periodo que incluye estas fechas.', 409)
+        if (current) {
+          if (isoDay(current.start) === dates.start && isoDay(current.end) === dates.end) attendanceError('Selecciona un rango diferente.')
+          const change = isoDay(current.start) + ' – ' + isoDay(current.end) + ' → ' + dates.start + ' – ' + dates.end
+          return tx.timesheetPeriod.update({
+            where: { id: current.id, version: current.version },
+            data: { start, end, frequency: body.frequency, fingerprint: null, version: { increment: 1 },
+              events: { create: { authorId, action, reason: change } } },
+            select: { id: true },
+          })
+        }
         return tx.timesheetPeriod.create({
           data: { start, end, companyId, frequency: body.frequency, events: { create: { authorId, action, reason: '' } } },
           select: { id: true },
         })
       }
-      if (typeof body.id !== 'string' || !/^[\da-f-]{36}$/i.test(body.id)) attendanceError('Periodo inválido.')
       const period = await tx.timesheetPeriod.findFirst({
         where: { companyId, id: body.id }, include: { events: { select: eventSelect } },
       })
@@ -51,10 +71,10 @@ export default defineEventHandler(async (event) => {
           description = [item.name, item.date, item.decision, reason].join(' · ')
         }
         else {
-          if (!report.rows.length) attendanceError('El periodo no tiene contratos vigentes.')
-          if (isoDay(period.end) >= limaTime(new Date()).slice(0, 10)) attendanceError('Espera hasta que termine el periodo.')
-          if (report.unfinished) attendanceError('Aún hay turnos sin finalizar.')
-          if (report.issues.some(i => !i.resolved)) attendanceError('Hay incidencias sin resolver.', 409)
+          const checks = closingConditions(report, isoDay(period.end), limaTime(new Date()))
+          if (!checks.workers) attendanceError('El periodo no tiene contratos vigentes.')
+          if (!checks.ended || checks.unfinished) attendanceError('Podrás validar a partir de ' + checks.earliest + ' (Lima).')
+          if (checks.pending) attendanceError('Hay incidencias sin resolver.', 409)
           if (action !== 'VALIDAR' && (period.fingerprint !== report.fingerprint
             || period.status !== (action === 'APROBAR' ? 'VALIDADO' : 'APROBADO'))) {
             attendanceError('Vuelve a validar el periodo antes de continuar.', 409)

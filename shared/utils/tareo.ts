@@ -20,6 +20,18 @@ export type TimesheetRow = {
   permits: number, medical: number, holidays: number, rest: number, nonWorking: number,
 }
 export type TimesheetIssue = {
+  missing?: string
+  marked?: string
   contractId: string, date: string, name: string, message: string, key: string, decision: string, resolved: boolean,
 }
-export type Timesheet = { rows: TimesheetRow[], issues: TimesheetIssue[], fingerprint: string, unfinished: number }
+export type Timesheet = { rows: TimesheetRow[], issues: TimesheetIssue[], fingerprint: string, unfinished: number, lastFinish?: string }
+
+export function closingConditions(report: Timesheet, end: string, now: string) {
+  const periodEnd = moveDay(end, 1) + ' 00:00'
+  const earliest = report.lastFinish && report.lastFinish > periodEnd ? report.lastFinish : periodEnd
+  const workers = report.rows.length
+  const pending = report.issues.filter(i => !i.resolved).length
+  const ended = now >= periodEnd
+  const unfinished = report.unfinished
+  return { workers, ended, earliest, unfinished, pending, ready: workers > 0 && ended && !unfinished && !pending }
+}
