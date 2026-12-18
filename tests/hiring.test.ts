@@ -13,6 +13,27 @@ import { closingConditions, periodDates } from '../shared/utils/tareo.ts'
 import { DniperuService } from '../server/utils/dniperu-service'
 import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
 import { removeEmptyTestDirectory } from './upload-cleanup.ts'
+import { learningSummary } from '../shared/utils/learning.ts'
+
+test('el avance de lecciones distingue la aprobación del curso y conserva el primer aprobado', () => {
+  const lesson = '2026-01-01T10:00:00Z'
+  const gradedAt = '2026-01-03T10:00:00Z'
+  const attempt = { score: 70, submittedAt: '2026-01-02T10:00:00Z', gradedAt }
+  const exam = { enabled: true, required: true, minimum: 70, attempts: [attempt] }
+  assert.equal(learningSummary([], []).finished, undefined)
+  assert.equal(learningSummary([lesson, null], [exam]).percent, 50)
+  assert.equal(learningSummary([lesson], []).finished, lesson)
+  assert.equal(learningSummary([lesson], [{ ...exam, attempts: [] }]).finished, undefined)
+  assert.equal(learningSummary([lesson], [{ ...exam, attempts: [{ ...attempt, score: null }] }]).missing, 1)
+  assert.equal(learningSummary([lesson], [{ ...exam, minimum: 80 }]).finished, undefined)
+  const result = learningSummary([lesson], [
+    { ...exam, attempts: [{ ...attempt, score: 90, gradedAt: '2026-01-04T10:00:00Z' }, attempt] },
+    { ...exam, enabled: false, attempts: [] },
+    { ...exam, required: false, attempts: [{ ...attempt, score: 50 }] },
+  ])
+  assert.equal(result.finished, gradedAt)
+  assert.equal(result.average, 70)
+})
 
 async function checkTraining(base: string, companyId: string, token: string, employeeId: string) {
   const url = base + '/api/courses/' + companyId
@@ -54,11 +75,76 @@ async function checkTraining(base: string, companyId: string, token: string, emp
   await write(assign)
   const personal = await mine()
   assert.equal(personal.length, 1)
+  const db = usePrisma()
+  const examRequest = async (path: string, body: object, expected = 200) => {
+    const r = await fetch(url + '/' + path, {
+      headers: { ...headers, 'content-type': 'application/json' }, method: 'POST',
+      body: JSON.stringify({ courseId: draft.id, ...body }),
+    })
+    const result = await r.json()
+    assert.equal(r.status, expected, result.message)
+    return result
+  }
+  try {
+    const tracking = () => fetch(url + '/progress?courseId=' + draft.id, { headers }).then(r => r.json())
+    assert.equal((await tracking()).enrollments[0].employee.lessonProgress.length, 0)
+    await examRequest('progress', { action: 'open', nodeId: parentId }, 404)
+    await examRequest('progress', { action: 'complete', nodeId }, 400)
+    await examRequest('progress', { action: 'open', nodeId })
+    const where = { nodeId_employeeId: { nodeId, employeeId } }
+    await db.lessonProgress.update({ where, data: { lastAt: new Date(Date.now() - 60000) } })
+    assert.equal((await examRequest('progress', { action: 'activity', nodeId })).activeMs, 0)
+    await db.lessonProgress.update({ where, data: { lastAt: new Date(Date.now() - 5000) } })
+    const completed = await examRequest('progress', { action: 'complete', nodeId })
+    assert.ok(completed.activeMs >= 5000 && completed.activeMs < 30000)
+    assert.equal((await examRequest('progress', { action: 'open', nodeId })).visits, 2)
+    assert.equal((await examRequest('progress', { action: 'complete', nodeId })).completedAt, completed.completedAt)
+    const mineLesson = (await mine())[0].course.nodes.find((n: { id: string }) => n.id === nodeId)
+    assert.equal(mineLesson.progress[0].completedAt, completed.completedAt)
+    const question = { action: 'question', category: 'Prueba', correct: 0 }
+    const q1 = await examRequest('exams', { ...question, prompt: 'Objetiva', options: ['Verdadero', 'Falso'] })
+    const q2 = await examRequest('exams', { ...question, prompt: 'Desarrollo', options: [] })
+    const config = { action: 'save', nodeId: parentId, title: 'Control', minutes: 10, minimum: 90, tries: 1,
+      items: [{ questionId: q1.questionId, weight: 3 }, { questionId: q2.questionId, weight: 1 }] }
+    await examRequest('exams', config)
+    const list = () => fetch(url + '/exams?courseId=' + draft.id, { headers }).then(r => r.json())
+    const id = (await list()).exams[0].id
+    assert.equal((await mine())[0].course.exams.length, 0)
+    await examRequest('exams', { action: 'toggle', id })
+    assert.equal((await mine())[0].course.exams[0].id, id)
+    const start = { action: 'start', examId: id }
+    const first = await examRequest('attempts', start)
+    assert.ok(!('correct' in first.questions[0]))
+    await examRequest('progress', { action: 'open', attemptId: first.attemptId })
+    assert.equal((await examRequest('attempts', start)).attemptId, first.attemptId)
+    const submit = { action: 'submit', examId: id, attemptId: first.attemptId, answers: ['0', 'Texto'] }
+    assert.equal((await examRequest('attempts', submit)).score, null)
+    await examRequest('attempts', submit, 409)
+    await examRequest('exams', { action: 'grade', id, attemptId: first.attemptId, marks: [0, 40] })
+    assert.equal((await list()).exams[0].attempts[0].score, 85)
+    const report = (await tracking()).enrollments[0].employee
+    assert.equal(report.lessonProgress[0].completedAt, completed.completedAt)
+    assert.equal(report.examAttempts[0].score, 85)
+    assert.ok(report.examAttempts[0].gradedAt)
+    assert.ok(!('answers' in report.examAttempts[0]))
+    await examRequest('attempts', start, 400)
+    await examRequest('exams', { action: 'retake', id, attemptId: first.attemptId })
+    const second = await examRequest('attempts', start)
+    assert.notEqual(second.attemptId, first.attemptId)
+    await db.examAttempt.update({ where: { id: second.attemptId }, data: { expiresAt: new Date(0) } })
+    await examRequest('attempts', { ...submit, attemptId: second.attemptId }, 409)
+  }
+  finally {
+    await db.examAttempt.deleteMany({ where: { exam: { courseId: draft.id } } })
+    await db.academicExam.deleteMany({ where: { courseId: draft.id } })
+    await db.academicQuestion.deleteMany({ where: { companyId } })
+  }
   const file = personal[0].course.nodes.find((n: { id: string }) => n.id === nodeId).materials[0]
   assert.ok(!('path' in file))
   assert.equal(await fetch(url + '/materials/' + file.id, { headers }).then(r => r.text()), pdf)
   await write({ action: 'removeNode', nodeId }, 409)
   await write({ action: 'status', status: 'ARCHIVADO' })
+  await examRequest('progress', { action: 'open', nodeId }, 403)
   assert.equal((await mine()).length, 0)
   await write({ action: 'status', status: 'BORRADOR' })
   await write({ action: 'unassign', employees: [employeeId] })
@@ -174,6 +260,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const branch = await db.branch.create({ data: {
       name: 'Prueba', code: 'TEST', company: { create: { id: companyId, legalName: 'Prueba temporal', ruc: '20' + randomInt(100000000, 999999999) } },
     } })
+    await db.branchArea.create({ data: { branchId: branch.id, name: 'Prueba' } })
     const opening = await db.opening.create({ data: {
       title: 'Prueba de contratación', area: 'Prueba', vacancies: 2, requirements: 'Ejemplo',
       branchId: branch.id, creatorId: account.id, status: 'CERRADA', closedAt: new Date(),
@@ -212,7 +299,8 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const activation = { token: receipt.activation, password: randomUUID() }
     assert.equal((await post('/api/auth/activate', activation)).status, 200)
     assert.equal((await post('/api/auth/activate', activation)).status, 410)
-    assert.ok((await post('/api/auth/login', { username: newEmail, password: activation.password }).then(r => r.json())).success)
+    const employeeLogin = await post('/api/auth/login', { username: newEmail, password: activation.password }).then(r => r.json())
+    assert.ok(employeeLogin.success)
     const contract = await db.employmentContract.findUniqueOrThrow({ where: { applicationId: a.id }, include: { employee: true } })
     assert.equal(contract.employee.dni, fields.dni)
     assert.equal(contract.employee.dniUbigeo, input.dniUbigeo)
@@ -254,6 +342,44 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal(existing.activation, null)
     assert.equal(existing.completed, true)
     await checkTraining(base, companyId, token, existing.employeeId)
+    const performance = '/api/performance/' + companyId
+    const evaluate = async (body: object, expected = 200, auth = token) => {
+      const res = await post(performance, body, auth)
+      const json = await res.json()
+      assert.equal(res.status, expected, json.message)
+      return json
+    }
+    const reviews = () => fetch(base + performance, { headers: { authorization: 'Bearer ' + token } }).then(r => r.json())
+    const today = (await reviews()).today
+    const cycle = { action: 'period', title: 'Periodo de prueba', start: today, end: today }
+    const periodId = (await evaluate(cycle)).id
+    const form = { action: 'form', title: 'Formulario de prueba', questions: [
+      { competency: 'Servicio', prompt: 'Calidad', weight: 3 },
+      { competency: 'Servicio', prompt: 'Rapidez', weight: 1 },
+    ] }
+    const formId = (await evaluate(form)).id
+    const assignment = { action: 'assign', periodId, formId, employees: [receipt.employeeId], selfWeight: 20 }
+    await evaluate({ ...assignment, supervisorId: receipt.employeeId }, 400)
+    await evaluate({ ...assignment, supervisorId: existing.employeeId })
+    await evaluate(assignment, 409)
+    await evaluate({ ...form, id: formId }, 409)
+    const id = (await reviews()).reviews[0].id
+    await evaluate({ action: 'answer', id, scores: [6, 1] }, 400)
+    await evaluate({ action: 'answer', id, scores: [4, 2] })
+    await evaluate({ action: 'answer', id, scores: [3, 2] }, 409)
+    assert.equal((await reviews()).reviews[0].result, null)
+    await evaluate({ action: 'remove', id }, 400)
+    await evaluate({ action: 'answer', id, scores: [5, 5] }, 200, employeeLogin.token)
+    const scored = (await reviews()).reviews[0]
+    assert.equal(scored.result.score, 3.8)
+    assert.equal(scored.result.competencies[0].score, 3.8)
+    await evaluate({ action: 'follow', id, version: scored.version, plan: 'Mejorar tiempos', deadline: today, decision: 'Validado' })
+    assert.ok((await reviews()).reviews[0].reviewedAt)
+    const nextPeriod = await evaluate({ ...cycle, title: 'Segundo periodo' })
+    await evaluate({ ...assignment, periodId: nextPeriod.id })
+    const repeated = (await reviews()).reviews.find((r: { periodId: string }) => r.periodId === nextPeriod.id)
+    assert.equal(repeated.supervisorId, existing.employeeId)
+    await evaluate({ action: 'remove', id: repeated.id })
     const after = await load()
     const newcomer = after.workers.find(w => w.id !== contract.id)!
     const at = calendarFor(after, newcomer)
@@ -490,11 +616,15 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
   }
   finally {
     await db.$transaction([
+      db.reviewPeriod.deleteMany({ where: { companyId } }),
+      db.reviewForm.deleteMany({ where: { companyId } }),
       db.employmentContract.deleteMany({ where: { employee: { companyId } } }),
       db.employee.deleteMany({ where: { companyId } }),
       db.application.deleteMany({ where: { candidate: { companyId } } }),
       db.candidate.deleteMany({ where: { companyId } }),
       db.opening.deleteMany({ where: { branch: { companyId } } }),
+      db.scheduleDefault.deleteMany({ where: { branch: { companyId } } }),
+      db.branchArea.deleteMany({ where: { branch: { companyId } } }),
       db.branch.deleteMany({ where: { companyId } }),
       db.company.deleteMany({ where: { id: companyId } }),
       db.user.deleteMany({ where: { email: { in: [email, newEmail] } } }),

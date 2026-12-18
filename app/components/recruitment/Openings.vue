@@ -8,7 +8,7 @@ import { tableFeatures, useTable } from '@tanstack/vue-table'
 import { toast } from 'vue-sonner'
 import { previousStage, stages, transitions, type Stage } from '#shared/utils/openings'
 
-type Branch = { id: string, name: string }
+type Branch = { id: string, name: string, areas?: { name: string }[] }
 type Opening = {
   filled?: number
   _count?: { applications: number }
@@ -26,6 +26,11 @@ const { data, error, refresh } = useAsyncData<Board>(endpoint, () => props.previ
 const actions = { PENDIENTE: '', APROBADA: 'Aprobar', PUBLICADA: 'Publicar', CERRADA: 'Cerrar' }
 const empty = () => ({ title: '', area: '', branchId: '', vacancies: 1, requirements: '' })
 const form = ref(empty())
+const areas = computed(() => {
+  const branch = data.value?.branches.find(b => b.id === form.value.branchId)
+  if (!branch) return []
+  return branch.areas?.map(a => a.name) ?? [...new Set(props.preview?.openings.filter(o => o.branchId === branch.id).map(o => o.area))]
+})
 const panel = ref('')
 const selected = computed(() => data.value?.openings.find(row => row.id === panel.value))
 const busy = ref(false)
@@ -246,17 +251,25 @@ async function save(status?: Stage) {
                 <UiInput id="position" v-model="form.title" required maxlength="150" />
               </UiField>
               <UiField>
-                <UiFieldLabel for="area">Área solicitante</UiFieldLabel>
-                <UiInput id="area" v-model="form.area" required maxlength="120" />
-              </UiField>
-              <UiField>
                 <UiFieldLabel for="branch">Sede</UiFieldLabel>
-                <UiSelect v-model="form.branchId" required>
+                <UiSelect v-model="form.branchId" required @update:model-value="form.area = ''">
                   <UiSelectTrigger id="branch" class="w-full"><UiSelectValue placeholder="Seleccionar sede" /></UiSelectTrigger>
                   <UiSelectContent>
                     <UiSelectItem v-for="branch in data.branches" :key="branch.id" :value="branch.id">{{ branch.name }}</UiSelectItem>
                   </UiSelectContent>
                 </UiSelect>
+              </UiField>
+              <UiField>
+                <UiFieldLabel for="area">Área solicitante</UiFieldLabel>
+                <UiSelect :key="form.branchId" v-model="form.area" required :disabled="!areas.length">
+                  <UiSelectTrigger id="area" class="w-full"><UiSelectValue :placeholder="form.branchId ? 'Seleccionar área' : 'Selecciona una sede'" /></UiSelectTrigger>
+                  <UiSelectContent>
+                    <UiSelectItem v-for="area in areas" :key="area" :value="area">{{ area }}</UiSelectItem>
+                  </UiSelectContent>
+                </UiSelect>
+                <NuxtLink v-if="form.branchId && !areas.length && !preview" class="text-sm underline" :to="{ path: '/empresas/' + companyId, query: { tab: 'areas', branch: form.branchId } }">
+                  Registrar áreas en esta sede
+                </NuxtLink>
               </UiField>
               <UiField>
                 <UiFieldLabel for="vacancies">Vacantes</UiFieldLabel>
@@ -313,7 +326,7 @@ async function save(status?: Stage) {
             </template>
             <template v-else>
               <UiButton variant="outline" :disabled="busy" @click="editing ? editing = false : panel = ''">Cancelar</UiButton>
-              <UiButton form="new-opening" type="submit" :disabled="busy || !form.branchId || !form.vacancies">{{ editing ? 'Guardar cambios' : 'Enviar a aprobación' }}</UiButton>
+              <UiButton form="new-opening" type="submit" :disabled="busy || !form.branchId || !areas.includes(form.area) || !form.vacancies">{{ editing ? 'Guardar cambios' : 'Enviar a aprobación' }}</UiButton>
             </template>
           </UiDrawerFooter>
         </UiDrawerContent>

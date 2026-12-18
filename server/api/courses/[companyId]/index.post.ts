@@ -26,6 +26,7 @@ export default defineEventHandler(async (event) => {
       const id = c.id
       const draft = c.status === 'BORRADOR'
       if (action === 'delete') {
+        if (await tx.academicExam.count({ where: { courseId: id } })) courseError('El curso tiene evaluaciones vinculadas.', 409)
         if (!draft || c._count.enrollments || c.nodes.some(n => n.materials.length)) courseError('Solo puedes eliminar borradores sin asignaciones ni archivos.', 409)
         return tx.course.delete({ where: { id, version: c.version }, select: { id: true } })
       }
@@ -81,6 +82,7 @@ export default defineEventHandler(async (event) => {
           await tx.courseNode.update({ where: { id: other.id }, data: { position: node.position } })
         }
         else if (action === 'removeNode') {
+          if (await tx.academicExam.count({ where: { nodeId: node.id } })) courseError('Este contenido tiene evaluaciones vinculadas.', 409)
           if (node.materials.length || c.nodes.some(n => n.parentId === node.id)) courseError('Primero retira los materiales y contenidos de esta sección.', 409)
           await tx.courseNode.delete({ where: { id: node.id } })
         }

@@ -16,5 +16,9 @@ export async function openingFields(body: Record<string, unknown>, companyId: st
   const db = usePrisma()
   const branch = await db.branch.findFirst({ where: { id, companyId, active: true, company: { active: true } }, select: { id: true } })
   if (!branch) throw createError({ statusCode: 400, message: 'Selecciona una sede activa de la empresa.' })
+  const area = await db.branchArea.findUnique({
+    where: { branchId_name: { branchId: id, name: data.area } }, select: { id: true },
+  })
+  if (!area) throw createError({ statusCode: 400, message: 'Selecciona un área de la sede.' })
   return { ...data, branchId: branch.id }
 }

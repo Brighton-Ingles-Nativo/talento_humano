@@ -2,7 +2,7 @@ import type { Prisma } from '../generated/prisma/client'
 import { isoDay, type Planner, type DayOff } from '#shared/utils/schedules'
 
 export async function loadPlanner(db: Prisma.TransactionClient, companyId: string): Promise<Planner> {
-  const [shifts, schedules, defaults, daysOff, contracts] = await Promise.all([
+  const [shifts, schedules, defaults, daysOff, contracts, areas] = await Promise.all([
     db.workShift.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     db.workSchedule.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     db.scheduleDefault.findMany({ where: { branch: { companyId } }, orderBy: { since: 'desc' } }),
@@ -16,8 +16,13 @@ export async function loadPlanner(db: Prisma.TransactionClient, companyId: strin
       },
       orderBy: { employee: { fullName: 'asc' } },
     }),
+    db.branchArea.findMany({
+      where: { branch: { companyId } }, orderBy: [{ branch: { name: 'asc' } }, { name: 'asc' }],
+      select: { id: true, name: true, branchId: true, branch: { select: { name: true } } },
+    }),
   ])
   return {
+    areas: areas.map(a => ({ id: a.id, area: a.name, branchId: a.branchId, branch: a.branch.name })),
     daysOff: daysOff.map(d => ({ id: d.id, name: d.name, date: isoDay(d.date), kind: d.kind as DayOff['kind'] })),
     shifts, schedules, defaults: defaults.map(r => ({ ...r, since: isoDay(r.since) })),
     workers: contracts.map(c => ({

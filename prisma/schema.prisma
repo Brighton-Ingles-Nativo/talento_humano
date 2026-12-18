@@ -71,6 +71,9 @@ model UserSession {
 
 model Company {
   courses       Course[]
+  reviewPeriods ReviewPeriod[]
+  reviewForms   ReviewForm[]
+  questions     AcademicQuestion[]
   id            String    @id @default(uuid()) @db.Uuid
   ruc           String    @unique @db.VarChar(11)
   legalName     String    @map("legal_name") @db.VarChar(200)
@@ -114,6 +117,7 @@ model Branch {
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  areas      BranchArea[]
   openings   Opening[]
   contracts  EmploymentContract[]
   defaults   ScheduleDefault[]
@@ -121,6 +125,19 @@ model Branch {
   @@unique([companyId, code])
   @@index([companyId, active])
   @@map("branches")
+}
+
+model BranchArea {
+  id        String   @id @default(uuid()) @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name      String   @db.VarChar(120)
+  openings  Opening[]
+  contracts EmploymentContract[]
+  defaults  ScheduleDefault[]
+
+  @@unique([branchId, name])
+  @@map("branch_areas")
 }
 
 enum OpeningStatus {
@@ -131,6 +148,7 @@ enum OpeningStatus {
 }
 
 model Opening {
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
   id           String        @id @default(uuid()) @db.Uuid
   branchId     String        @map("branch_id") @db.Uuid
   branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -265,6 +283,11 @@ model Employee {
   address   String   @db.VarChar(250)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   contracts EmploymentContract[]
+  examAttempts ExamAttempt[]
+  lessonProgress LessonProgress[]
+  supervisedContracts EmploymentContract[] @relation("DirectSupervisor")
+  reviews WorkerReview[] @relation("ReviewSubject")
+  assignedReviews WorkerReview[] @relation("ReviewSupervisor")
 
   @@unique([companyId, dni])
   @@unique([companyId, userId])
@@ -282,6 +305,7 @@ model Course {
   version     Int      @default(1)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
   nodes       CourseNode[]
+  exams       AcademicExam[]
   enrollments CourseEnrollment[]
 
   @@unique([companyId, title])
@@ -300,9 +324,94 @@ model CourseNode {
   content   String   @db.Text
   position  Int
   materials CourseMaterial[]
+  exams     AcademicExam[]
+  progress  LessonProgress[]
 
   @@index([courseId, parentId, position])
   @@map("course_nodes")
+}
+
+model LessonProgress {
+  nodeId      String @db.Uuid
+  node        CourseNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  employeeId  String @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  startedAt   DateTime @db.Timestamptz(3)
+  lastAt      DateTime @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  activeMs    Int @default(0)
+  visits      Int @default(1)
+
+  @@id([nodeId, employeeId])
+  @@index([employeeId, lastAt])
+  @@map("lesson_progress")
+}
+
+model AcademicQuestion {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category  String  @db.VarChar(80)
+  prompt    String
+  options   String[]
+  correct   Int?
+  items     ExamItem[]
+
+  @@index([companyId, category])
+  @@map("academic_questions")
+}
+
+model AcademicExam {
+  id       String @id @default(uuid()) @db.Uuid
+  courseId String @db.Uuid
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  nodeId   String? @db.Uuid
+  node     CourseNode? @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+  title    String @db.VarChar(180)
+  minutes  Int
+  tries    Int
+  minimum  Int
+  enabled  Boolean @default(false)
+  required Boolean @default(true)
+  items    ExamItem[]
+  attempts ExamAttempt[]
+
+  @@unique([courseId, title])
+  @@map("academic_exams")
+}
+
+model ExamItem {
+  examId     String @db.Uuid
+  exam       AcademicExam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questionId String @db.Uuid
+  question   AcademicQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  position   Int
+  weight     Int
+
+  @@id([examId, questionId])
+  @@map("exam_items")
+}
+
+model ExamAttempt {
+  id          String @id @default(uuid()) @db.Uuid
+  examId      String @db.Uuid
+  exam        AcademicExam @relation(fields: [examId], references: [id], onDelete: Restrict)
+  employeeId  String @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  number      Int
+  startedAt   DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime @db.Timestamptz(3)
+  submittedAt DateTime? @db.Timestamptz(3)
+  answers     String[] @default([])
+  marks       Int[] @default([])
+  score       Float?
+  gradedAt    DateTime? @db.Timestamptz(3)
+  lastAt      DateTime? @db.Timestamptz(3)
+  activeMs    Int @default(0)
+  retake      Boolean @default(false)
+
+  @@unique([examId, employeeId, number])
+  @@map("exam_attempts")
 }
 
 model CourseMaterial {
@@ -331,6 +440,9 @@ model CourseEnrollment {
 }
 
 model EmploymentContract {
+  supervisorId String? @db.Uuid
+  supervisor Employee? @relation("DirectSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
   salaryChanges SalaryChange[]
   punches       AttendanceEntry[]
   requests      AttendanceRequest[]
@@ -354,6 +466,68 @@ model EmploymentContract {
   @@index([employeeId])
   @@index([branchId])
   @@map("employment_contracts")
+}
+
+model ReviewPeriod {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title String @db.VarChar(150)
+  start DateTime @db.Date
+  end DateTime @db.Date
+  reviews WorkerReview[]
+
+  @@unique([companyId, title])
+  @@map("review_periods")
+}
+
+model ReviewForm {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title String @db.VarChar(150)
+  questions Json
+  reviews WorkerReview[]
+
+  @@unique([companyId, title])
+  @@map("review_forms")
+}
+
+model WorkerReview {
+  id String @id @default(uuid()) @db.Uuid
+  periodId String @db.Uuid
+  period ReviewPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  formId String @db.Uuid
+  form ReviewForm @relation(fields: [formId], references: [id], onDelete: Restrict)
+  employeeId String @db.Uuid
+  employee Employee @relation("ReviewSubject", fields: [employeeId], references: [id], onDelete: Restrict)
+  supervisorId String? @db.Uuid
+  supervisor Employee? @relation("ReviewSupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  branch String
+  area String
+  position String
+  selfWeight Int
+  objective String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  selfScores Int[] @default([])
+  selfComment String @default("")
+  selfAt DateTime? @db.Timestamptz(3)
+  managerScores Int[] @default([])
+  managerComment String @default("")
+  managerAt DateTime? @db.Timestamptz(3)
+  feedback String @default("")
+  plan String @default("")
+  deadline DateTime? @db.Date
+  resolved Boolean @default(false)
+  decision String @default("")
+  reviewedAt DateTime? @db.Timestamptz(3)
+  reviewedBy String?
+  version Int @default(1)
+
+  @@unique([periodId, employeeId])
+  @@index([employeeId])
+  @@index([supervisorId])
+  @@map("worker_reviews")
 }
 
 model TimesheetPeriod {
@@ -503,6 +677,7 @@ model WorkSchedule {
 }
 
 model ScheduleDefault {
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
   branchId   String        @db.Uuid
   branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
   area          String      @db.VarChar(120)

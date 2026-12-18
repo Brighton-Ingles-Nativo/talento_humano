@@ -100,7 +100,7 @@ export default defineEventHandler(async (event) => {
         if (scheduleId !== null && !schedule(scheduleId)) reject('Horario no disponible.')
       }
       if (action === 'default') {
-        if (!data.workers.some(w => sameGroup(w, { branchId, area }))) reject('Sede o área no disponible.')
+        if (!data.areas.some(w => sameGroup(w, { branchId, area }))) reject('Sede o área no disponible.')
         await tx.scheduleDefault.upsert({
           where: { branchId_area_since: { branchId, area, since } },
           create: { branchId, area, since, scheduleId }, update: { scheduleId },

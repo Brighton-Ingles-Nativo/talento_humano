@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { ArrowLeftIcon, ArrowDownIcon, ArrowUpIcon, BookOpenIcon, PlusIcon, PencilIcon, Trash2Icon, PaperclipIcon, UsersIcon, RefreshCwIcon, DownloadIcon, EyeIcon } from '@lucide/vue'
+import { ArrowLeftIcon, ArrowDownIcon, ArrowUpIcon, BookOpenIcon, PlusIcon, PencilIcon, Trash2Icon, PaperclipIcon, UsersIcon, RefreshCwIcon, DownloadIcon, EyeIcon, ClipboardCheckIcon, ChartNoAxesCombinedIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import TrainingExams from './Exams.vue'
+import Tracking from './Tracking.vue'
+import MyCourses from './MyCourses.vue'
 import { childKinds, courseStates, extension, levelNames, maxMaterial, outline } from '#shared/utils/courses'
 import { limaTime } from '#shared/utils/interviews'
 
@@ -47,8 +50,12 @@ const position = ref('*')
 const chosen = ref<string[]>([])
 const assigned = computed(() => new Set(course.value?.enrollments.map(e => e.employeeId)))
 const available = computed(() => (data.value?.workers ?? []).filter(w => !assigned.value.has(w.id)))
-const filtered = computed(() => available.value.filter(w => (area.value === '*' || w.area === area.value)
-  && (position.value === '*' || w.position === position.value) && (branch.value === '*' || w.branch === branch.value)
+const branches = computed(() => new Map(available.value.map(w => [w.branchId, w.branch])))
+const inBranch = computed(() => available.value.filter(w => branch.value === '*' || w.branchId === branch.value))
+const areas = computed(() => new Map(inBranch.value.map(w => [w.areaId, branch.value === '*' ? w.area + ' · ' + w.branch : w.area])))
+watch(branch, () => { area.value = '*' })
+const filtered = computed(() => inBranch.value.filter(w => (area.value === '*' || w.areaId === area.value)
+  && (position.value === '*' || w.position === position.value)
   && [w.name, w.dni].some(v => v.toLowerCase().includes(workerSearch.value.trim().toLowerCase()))))
 const allChecked = computed(() => filtered.value.length > 0 && filtered.value.every(w => chosen.value.includes(w.id)))
 function toggle(ids: string[], check: boolean) {
@@ -112,6 +119,8 @@ async function save(key = action.value, item = target.value, direction = 0) {
   finally { busy.value = false }
 }
 const preview = ref('')
+const learning = ref(false)
+const learner = ref<InstanceType<typeof MyCourses>>()
 const viewing = ref<Material>()
 const videoFailed = ref(false)
 const isPdf = computed(() => !!viewing.value && extension(viewing.value.name) === 'pdf')
@@ -146,10 +155,12 @@ async function read(item: Material, show: boolean) {
 
 <template>
   <div class="min-w-0 space-y-5">
-    <header class="flex flex-wrap items-center gap-2">
+    <MyCourses v-if="learning" ref="learner" :company-id="companyId" @back="learning = false" @material="read" />
+    <header v-else class="flex flex-wrap items-center gap-2">
       <UiButton v-if="course" variant="outline" :disabled="busy" @click="openCourse('')"><ArrowLeftIcon /> Catálogo</UiButton>
       <h1 class="mr-auto text-2xl font-semibold tracking-tight wrap-anywhere">{{ course?.title ?? 'Catálogo de cursos' }}</h1>
       <UiButton size="icon" variant="outline" aria-label="Actualizar" :disabled="busy || status === 'pending'" @click="refresh()"><RefreshCwIcon /></UiButton>
+      <UiButton v-if="!course" variant="outline" @click="learning = true"><BookOpenIcon /> Mis cursos</UiButton>
       <UiButton v-if="!course" @click="edit('create')"><PlusIcon /> Nuevo curso</UiButton>
       <template v-else>
         <UiButton v-if="draft" variant="outline" @click="edit('edit')"><PencilIcon /> Editar curso</UiButton>
@@ -159,9 +170,9 @@ async function read(item: Material, show: boolean) {
         <UiButton v-else variant="outline" @click="edit('status', undefined, 'BORRADOR')">Pasar a borrador</UiButton>
       </template>
     </header>
-    <p v-if="error" role="alert">No se pudo cargar el catálogo. Pulsa Actualizar para volver a intentarlo.</p>
-    <UiSkeleton v-else-if="!data" class="h-52" />
-    <template v-else-if="!course">
+    <p v-if="!learning && error" role="alert">No se pudo cargar el catálogo. Pulsa Actualizar para volver a intentarlo.</p>
+    <UiSkeleton v-else-if="!learning && !data" class="h-52" />
+    <template v-else-if="!learning && data && !course">
       <div class="flex flex-wrap gap-3">
         <UiInput v-model="search" class="min-w-48 flex-1" placeholder="Buscar por curso o categoría" aria-label="Buscar cursos" />
         <UiSelect v-model="filter">
@@ -190,15 +201,17 @@ async function read(item: Material, show: boolean) {
         </UiCard>
       </div>
     </template>
-    <template v-else>
+    <template v-else-if="course && !learning">
       <div class="space-y-2 rounded-xl border bg-muted/30 p-4">
         <div class="flex flex-wrap items-center gap-3"><UiBadge>{{ courseStates[course.status] }}</UiBadge><span class="text-sm">{{ course.category }}</span></div>
         <p class="text-sm whitespace-pre-wrap wrap-anywhere">{{ course.description }}</p>
       </div>
       <UiTabs v-model="tab" class="gap-4">
-        <UiTabsList>
+        <UiTabsList class="h-auto max-w-full flex-wrap">
           <UiTabsTrigger value="outline"><BookOpenIcon /> Temario</UiTabsTrigger>
           <UiTabsTrigger value="assign"><UsersIcon /> Asignaciones ({{ course.enrollments.length }})</UiTabsTrigger>
+          <UiTabsTrigger value="exams"><ClipboardCheckIcon /> Evaluaciones</UiTabsTrigger>
+          <UiTabsTrigger value="tracking"><ChartNoAxesCombinedIcon /> Seguimiento</UiTabsTrigger>
         </UiTabsList>
         <UiTabsContent value="outline" class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -235,10 +248,10 @@ async function read(item: Material, show: boolean) {
               <div class="flex flex-wrap items-center gap-2">
                 <UiInput v-model="workerSearch" class="min-w-44 flex-1" placeholder="Nombre o DNI" aria-label="Buscar trabajador" />
                 <UiSelect v-model="branch"><UiSelectTrigger aria-label="Sede"><UiSelectValue /></UiSelectTrigger><UiSelectContent>
-                  <UiSelectItem value="*">Todas las sedes</UiSelectItem><UiSelectItem v-for="b in new Set(available.map(w => w.branch))" :key="b" :value="b">{{ b }}</UiSelectItem>
+                  <UiSelectItem value="*">Todas las sedes</UiSelectItem><UiSelectItem v-for="[id, label] in branches" :key="id" :value="id">{{ label }}</UiSelectItem>
                 </UiSelectContent></UiSelect>
                 <UiSelect v-model="area"><UiSelectTrigger aria-label="Área"><UiSelectValue /></UiSelectTrigger><UiSelectContent>
-                  <UiSelectItem value="*">Todas las áreas</UiSelectItem><UiSelectItem v-for="a in new Set(available.map(w => w.area))" :key="a" :value="a">{{ a }}</UiSelectItem>
+                  <UiSelectItem value="*">Todas las áreas</UiSelectItem><UiSelectItem v-for="[id, label] in areas" :key="id" :value="id">{{ label }}</UiSelectItem>
                 </UiSelectContent></UiSelect>
                 <UiSelect v-model="position"><UiSelectTrigger aria-label="Cargo"><UiSelectValue /></UiSelectTrigger><UiSelectContent>
                   <UiSelectItem value="*">Todos los cargos</UiSelectItem><UiSelectItem v-for="p in new Set(available.map(w => w.position))" :key="p" :value="p">{{ p }}</UiSelectItem>
@@ -267,6 +280,12 @@ async function read(item: Material, show: boolean) {
             <span class="text-muted-foreground">{{ limaTime(e.assignedAt) }}</span>
             <UiButton size="sm" variant="outline" @click="employee = e.employeeId; edit('unassign')">Retirar</UiButton>
           </div>
+        </UiTabsContent>
+        <UiTabsContent value="exams">
+          <TrainingExams :key="course.id" :company-id="companyId" :course="course" />
+        </UiTabsContent>
+        <UiTabsContent value="tracking" class="min-w-0">
+          <Tracking :key="course.id" :company-id="companyId" :course-id="course.id" :title="course.title" />
         </UiTabsContent>
       </UiTabs>
     </template>
@@ -336,7 +355,7 @@ async function read(item: Material, show: boolean) {
         </UiDialogHeader>
         <TrainingPdfViewer v-if="isPdf && preview" :src="preview" />
         <p v-else-if="videoFailed" role="alert">No se pudo reproducir el video. Descarga el archivo para abrirlo en tu dispositivo.</p>
-        <video v-else-if="preview" controls playsinline :src="preview" class="h-full min-h-0 w-full rounded-lg bg-black object-contain" @error="videoFailed = true" />
+        <video v-else-if="preview" controls playsinline :src="preview" class="h-full min-h-0 w-full rounded-lg bg-black object-contain" @timeupdate="learner?.activity()" @error="videoFailed = true" />
       </UiDialogContent>
     </UiDialog>
   </div>

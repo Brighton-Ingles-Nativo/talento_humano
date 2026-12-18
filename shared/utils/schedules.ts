@@ -14,7 +14,10 @@ export type Worker = {
 }
 export const dayKinds = { FERIADO: 'Feriado', NO_LABORABLE: 'Día no laborable' }
 export type DayOff = { id: string, date: string, name: string, kind: keyof typeof dayKinds }
-export type Planner = { shifts: Shift[], schedules: Schedule[], workers: Worker[], defaults: DefaultRule[], daysOff: DayOff[] }
+export type Planner = {
+  areas: Pick<Worker, 'id' | 'branchId' | 'branch' | 'area'>[]
+  shifts: Shift[], schedules: Schedule[], workers: Worker[], defaults: DefaultRule[], daysOff: DayOff[]
+}
 
 export function duration(start: string, end: string) {
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
@@ -22,7 +25,7 @@ export function duration(start: string, end: string) {
 }
 export const overlaps = (before?: Shift, after?: Shift) => !!before && !!after && before.start > before.end && before.end > after.start
 export const activeOn = (worker: Worker, date: string) => worker.start <= date && (!worker.end || date <= worker.end)
-export const sameGroup = (w: Worker, rule: Pick<DefaultRule, 'area' | 'branchId'>) => w.branchId === rule.branchId && w.area === rule.area
+export const sameGroup = (w: Pick<Worker, 'branchId' | 'area'>, rule: Pick<DefaultRule, 'area' | 'branchId'>) => w.branchId === rule.branchId && w.area === rule.area
 
 export function calendarFor(data: Planner, worker: Worker) {
   const defaults = data.defaults.filter(rule => sameGroup(worker, rule))

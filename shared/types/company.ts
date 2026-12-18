@@ -36,9 +36,16 @@ export interface Branch extends BranchInput {
   updatedAt: string
 }
 
+export interface BranchArea {
+  userCount: number
+  id: string
+  branchId: string
+  name: string
+}
+
 export interface CompanyDetail {
   company: Company
-  branches: Branch[]
+  branches: (Branch & { areas: BranchArea[] })[]
 }
 
 export type CompanyRucData = Pick<CompanyInput, 'ruc' | 'legalName' | 'tradeName' | 'address' | 'department' | 'province' | 'district'>
