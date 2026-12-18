@@ -284,7 +284,8 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await request({ action: 'APROBADA', id: absence.id })).status, 200)
     assert.equal((await get(dayUrl)).find((r: { id: string }) => r.id === newcomer.id).status, 'Descanso médico')
     const prior = '2026-12-13'
-    await db.employmentContract.update({ where: { id: contract.id }, data: { startDate: new Date(prior) } })
+    await db.employmentContract.update({ where: { id: contract.id }, data: { startDate: new Date('2026-12-12') } })
+    await write({ ...override, date: '2026-12-12', shiftId: null })
     const sunday = { ...override, date: prior, shiftId: morning }
     await write(sunday)
     const tareo = '/api/tareo/' + companyId
@@ -331,7 +332,48 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await post(attendance, fix, token)).status, 409)
     assert.equal((await request({ ...overtimeRequest, start: prior })).status, 409)
     await act('REABRIR', 400)
+    const payPath = '/api/payroll/' + companyId
+    const salaries = payPath + '/salaries'
+    const periods = payPath + '/periods'
+    const payData = async () => (await get(base + periods)).selected
+    assert.equal((await fetch(base + salaries)).status, 401)
+    assert.equal((await get(base + salaries)).length, 2)
+    const payAction = async (state: string, reason = '', expected = 200) => {
+      const p = await payData()
+      assert.equal(p.status, state)
+      const res = await post(periods, { id: p.id, status: p.status, version: p.version, fingerprint: p.fingerprint, reason }, token)
+      assert.equal(res.status, expected, (await res.text()).slice(0, 200))
+    }
+    assert.equal((await payData()).rows[0].salaries[0].amount, fields.monthlySalary)
+    assert.equal((await payData()).rows[0].extra, 45)
+    await payAction('DISPONIBLE')
+    await payAction('ABIERTO')
+    const change = { id: contract.id, date: prior, version: 0, amount: '2600.55', reason: 'Prueba de vigencia' }
+    assert.equal((await post(salaries, { ...change, date: '2026-12-11' }, token)).status, 400)
+    assert.equal((await post(salaries, change, token)).status, 200)
+    assert.equal((await post(salaries, change, token)).status, 409)
+    const modified = await payData()
+    assert.equal(modified.changed, true)
+    assert.deepEqual(modified.rows[0].salaries, [
+      { from: '2026-12-12', until: '2026-12-12', amount: fields.monthlySalary },
+      { from: prior, until: prior, amount: change.amount },
+    ])
+    await payAction('ABIERTO')
+    await payAction('PROCESADO')
+    await payAction('REVISADO')
+    await act('REABRIR', 409, 'Tareo protegido')
+    const increase = { ...change, amount: '2700', version: 1 }
+    assert.equal((await post(salaries, increase, token)).status, 409)
+    assert.equal((await post(salaries, { ...increase, date: fields.startDate }, token)).status, 200)
+    assert.deepEqual((await payData()).rows, modified.rows)
+    await payAction('CERRADO', '', 400)
+    await payAction('CERRADO', 'Revisión autorizada')
     await act('REABRIR', 200, 'Corrección autorizada')
+    assert.equal(await payData(), null)
+    const pendingPay = await get(base + periods)
+    assert.equal(pendingPay.pending[0].id, frozen.selected)
+    assert.equal(pendingPay.pending[0].status, 'ABIERTO')
+    assert.equal(pendingPay.pending[0].end, prior)
     assert.equal((await post(attendance, fix, token)).status, 200)
     const reopened = await loadTimesheet()
     assert.equal(reopened.report.rows[0].extra, 0)

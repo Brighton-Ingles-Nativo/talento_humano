@@ -2,6 +2,7 @@
 import { CalendarPlusIcon, DownloadIcon, RefreshCwIcon, ArrowUpRightIcon, LockIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { displayDate, frequencies, periodDates, type TimesheetIssue } from '#shared/utils/tareo'
+import { moveDay } from '#shared/utils/schedules'
 import { prettyMinutes } from '#shared/utils/attendance'
 import { limaTime } from '#shared/utils/interviews'
 import { exportTareo } from '~/utils/tareoExcel'
@@ -14,7 +15,7 @@ const endpoint = `/api/tareo/${props.companyId}` as const
 const headers = { authorization: 'Bearer ' + token.value }
 const id = ref(typeof route.query.periodo === 'string' ? route.query.periodo : '')
 const { data, status, error, refresh } = useFetch(endpoint, { headers, server: false, query: { id } })
-const tab = ref(id.value ? 'issues' : 'summary')
+const tab = ref(id.value && route.query.vista !== 'resumen' ? 'issues' : 'summary')
 const date = ref(limaTime(new Date()).slice(0, 10))
 const frequency = ref('Quincenal')
 const range = computed(() => periodDates(date.value, frequency.value))
@@ -23,6 +24,18 @@ const closed = computed(() => period.value?.status === 'CERRADO')
 const state = computed(() => data.value?.changed ? 'REQUIERE VALIDACIÓN' : period.value?.status ?? '')
 const report = computed(() => data.value?.report)
 const blockers = computed(() => report.value?.issues.filter(i => !i.resolved) ?? [])
+const waiting = computed(() => period.value && period.value.end >= limaTime(new Date()).slice(0, 10))
+const steps = ['Revisar incidencias', 'Validar', 'Aprobar', 'Cerrar', 'Periodos de pago']
+const step = computed(() => closed.value ? 4 : blockers.value.length || waiting.value || report.value?.unfinished || !report.value?.rows.length ? 0
+  : state.value === 'APROBADO' ? 3 : state.value === 'VALIDADO' ? 2 : 1)
+function guidance(message: string) {
+  if (message === 'Falta sin justificar') return 'Si trabajó, registra sus horas en Asistencia. Si faltó, confirma la falta o registra su justificación.'
+  if (message.startsWith('Tiempo adicional')) return 'Solicita las horas extras en Asistencia o excluye el tiempo adicional indicando el motivo.'
+  if (message.includes('pendiente de aprobación')) return 'Abre la solicitud en Asistencia y apruébala o recházala.'
+  if (message.startsWith('Salida anticipada')) return 'Comprueba la hora de salida antes de confirmarla o corregirla.'
+  if (message === 'Sin horario asignado') return 'Asigna el horario del trabajador desde Programación para esta fecha.'
+  return 'Revisa el turno y corrige las marcaciones de esta jornada en Asistencia.'
+}
 const search = ref('')
 const branch = ref('*')
 const area = ref('*')
@@ -30,7 +43,7 @@ const page = ref(1)
 const busy = ref(false)
 const reason = ref('')
 const message = ref('')
-const action = ref('')
+const action = ref(route.query.nuevo === '1' ? 'ABRIR' : '')
 const issue = ref<TimesheetIssue>()
 const showResolved = ref(false)
 const labels: Record<string, string> = {
@@ -87,7 +100,7 @@ async function submit() {
     if (action.value === 'ABRIR') select(result.id)
     else {
       await refresh()
-      if (action.value !== 'REVISAR') tab.value = 'periods'
+      if (action.value !== 'REVISAR' || !blockers.value.length) tab.value = 'summary'
       page.value = 1
     }
     action.value = ''
@@ -138,11 +151,36 @@ async function download() {
           <UiSelectContent><UiSelectItem v-for="p in data?.periods" :key="p.id" :value="p.id">{{ caption(p) }} · {{ p.frequency }}</UiSelectItem></UiSelectContent>
         </UiSelect>
         <UiBadge variant="secondary"><LockIcon v-if="closed" /> {{ state }}</UiBadge>
-        <UiButton v-if="blockers.length" class="ml-auto" variant="outline" @click="resetFilters(); tab = 'issues'">Revisar {{ blockers.length }} incidencias</UiButton>
-        <UiButton v-else class="ml-auto" :disabled="!closed && (!all.length || !!report?.unfinished || period.end >= limaTime(new Date()).slice(0, 10))" @click="promptAction(next)">{{ labels[next] }}</UiButton>
+        <UiButton v-if="closed" class="ml-auto" variant="outline" @click="promptAction('REABRIR')">Reabrir periodo</UiButton>
       </div>
       <p v-if="data?.changed" role="alert">La asistencia cambió después de la validación. Revisa el consolidado y vuelve a validarlo.</p>
-      <p v-if="!closed && (report?.unfinished || period.end >= limaTime(new Date()).slice(0, 10))" class="text-sm text-muted-foreground">Periodo en curso. Podrás validarlo cuando terminen el periodo y sus turnos nocturnos.</p>
+      <section class="space-y-4 rounded-xl border bg-card p-4">
+        <ol class="grid gap-2 text-sm sm:grid-cols-5">
+          <li v-for="(label, n) in steps" :key="label" class="flex items-center gap-2" :aria-current="step === n ? 'step' : undefined" :class="step === n ? 'font-semibold' : 'text-muted-foreground'">
+            <span class="grid size-6 shrink-0 place-items-center rounded-full text-xs" :class="n < step ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : n === step ? 'bg-primary text-primary-foreground' : 'bg-muted'">{{ n < step ? '✓' : n + 1 }}</span>
+            {{ label }}
+          </li>
+        </ol>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <div class="min-w-56 flex-1 space-y-1 text-sm">
+            <p v-if="closed">Tareo cerrado. Ya puedes consultar los sueldos y jornadas de este periodo.</p>
+            <template v-else>
+              <p v-if="!all.length">No hay contratos vigentes en estas fechas. Revisa el periodo seleccionado.</p>
+              <p v-else-if="blockers.length"><strong>Quedan {{ blockers.length }} incidencias.</strong> Revisa las jornadas pendientes antes de validar.</p>
+              <p v-else-if="step === 0">No hay incidencias pendientes por ahora.</p>
+              <p v-else-if="step === 1">Comprueba los días y horas del consolidado. Si coinciden con la asistencia, valida el periodo.</p>
+              <p v-else-if="step === 2">El tareo está validado. Aprueba el consolidado para habilitar el cierre.</p>
+              <p v-else>El tareo está aprobado. Ciérralo para habilitar este periodo en Periodos de pago.</p>
+              <p v-if="waiting && period.end" class="text-muted-foreground">La validación se habilitará desde el {{ displayDate(moveDay(period.end, 1)) }}, cuando terminen los turnos y se resuelvan las incidencias.</p>
+              <p v-else-if="report?.unfinished" class="text-muted-foreground">Falta que terminen los turnos nocturnos.</p>
+            </template>
+          </div>
+          <UiButton v-if="closed" as-child><NuxtLink :to="{ path: '/planillas/periodos-de-pago', query: { periodo: period.id } }">Ver periodo de pago</NuxtLink></UiButton>
+          <UiButton v-else-if="blockers.length && tab !== 'issues'" @click="resetFilters(); tab = 'issues'">Revisar incidencias</UiButton>
+          <UiButton v-else-if="step > 0" @click="promptAction(next)">{{ labels[next] }}</UiButton>
+          <UiButton v-else-if="!blockers.length" variant="outline" as-child><NuxtLink :to="{ path: '/planillas/asistencia', query: { fecha: period.start } }">Consultar asistencia</NuxtLink></UiButton>
+        </div>
+      </section>
       <UiTabs v-model="tab" class="min-w-0 gap-4">
         <UiTabsList class="h-auto flex-wrap">
           <UiTabsTrigger value="summary">Consolidado</UiTabsTrigger>
@@ -192,7 +230,7 @@ async function download() {
           <div class="flex items-center gap-2"><UiCheckbox id="resolved" v-model="showResolved" /><UiLabel for="resolved">Incluir decisiones registradas</UiLabel></div>
           <UiEmpty v-if="!shown.length" class="border"><UiEmptyTitle>Sin incidencias pendientes para esta selección</UiEmptyTitle></UiEmpty>
           <article v-for="i in shown.slice(offset, offset + 15)" :key="i.key" class="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm">
-            <div class="mr-auto"><strong>{{ i.name }}</strong> · {{ displayDate(i.date) }}<p class="text-muted-foreground">{{ i.message }}</p></div>
+            <div class="mr-auto min-w-56 flex-1"><strong>{{ i.name }}</strong> · {{ displayDate(i.date) }}<p>{{ i.message }}</p><p v-if="!i.resolved" class="mt-1 text-muted-foreground">{{ guidance(i.message) }}</p></div>
             <UiBadge v-if="i.resolved" variant="secondary">Revisada</UiBadge>
             <template v-else>
               <UiButton v-if="i.decision" size="sm" variant="outline" @click="promptAction('REVISAR', i)">{{ i.decision }}</UiButton>

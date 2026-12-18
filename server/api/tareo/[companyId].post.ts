@@ -31,6 +31,10 @@ export default defineEventHandler(async (event) => {
       })
       if (!period || period.version !== body.version) attendanceError('Actualiza el periodo antes de continuar.', 409)
       const closed = period.status === 'CERRADO'
+      if (closed && action === 'REABRIR') {
+        const pay = await tx.payPeriodEvent.findFirst({ where: { periodId: period.id }, orderBy: { version: 'desc' }, select: { status: true } })
+        if (pay?.status === 'CERRADO') attendanceError('Reabre primero el periodo de pago asociado.', 409)
+      }
       if (closed !== (action === 'REABRIR')) attendanceError('La acción no corresponde al estado del periodo.', 409)
       let status = 'ABIERTO'
       let fingerprint: string | null = null
