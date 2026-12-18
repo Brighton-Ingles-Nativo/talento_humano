@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ChevronLeftIcon, ChevronRightIcon, ClockIcon, RefreshCwIcon, CalendarDaysIcon, ListIcon, ClipboardCheckIcon } from '@lucide/vue'
+import { ChevronLeftIcon, ChevronRightIcon, ClockIcon, RefreshCwIcon, CalendarDaysIcon, CalendarRangeIcon, ListIcon, ClipboardCheckIcon } from '@lucide/vue'
 import { useIntervalFn } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { blankMarks, clocks, clockLabels, clockNames, missingClocks, prettyMinutes, requestKinds } from '#shared/utils/attendance'
 import { limaTime } from '#shared/utils/interviews'
-import { moveDay, validDay, monday, weekdays } from '#shared/utils/schedules'
+import { daysInMonth, moveDay, moveMonth, monthLabel, monthStart, validDay, monday, weekdays } from '#shared/utils/schedules'
 
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
@@ -13,10 +13,11 @@ const endpoint = `/api/attendance/${props.companyId}` as const
 const today = () => limaTime(new Date()).slice(0, 10)
 const route = useRoute()
 const requested = ref(validDay(route.query.fecha) ? route.query.fecha : '')
-const { data, error, refresh, status } = useFetch(`${endpoint}/week`, { headers, query: { date: requested }, server: false })
+const span = ref<'week' | 'month'>('week')
+const { data, error, refresh, status } = useFetch(() => `${endpoint}/${span.value === 'month' ? 'month' : 'week'}`, { headers, query: { date: requested }, server: false })
 const date = computed(() => requested.value || data.value?.focus || today())
-const first = computed(() => monday(date.value))
-const days = computed(() => Array.from({ length: 7 }, (_, i) => moveDay(first.value, i)))
+const first = computed(() => span.value === 'month' ? monthStart(date.value) : monday(date.value))
+const days = computed(() => Array.from({ length: span.value === 'month' ? daysInMonth(first.value) : 7 }, (_, i) => moveDay(first.value, i)))
 const tab = ref(requested.value ? 'day' : 'week')
 const filter = ref('all')
 const branch = ref('all')
@@ -29,7 +30,8 @@ type Row = typeof rows.value[number]
 const current = computed(() => rows.value.find(r => r.id === selected.value && r.date === selectedDate.value))
 const short = (d: string) => d.slice(8) + '/' + d.slice(5, 7)
 const full = (d: string) => d.split('-').reverse().join('/')
-const period = computed(() => tab.value === 'day' ? full(date.value) : short(first.value) + ' – ' + full(days.value[6]!))
+const dayName = (d: string) => weekdays[(new Date(d).getUTCDay() + 6) % 7]
+const period = computed(() => tab.value === 'day' ? full(date.value) : tab.value === 'month' ? monthLabel(date.value) : short(first.value) + ' – ' + full(days.value[days.value.length - 1]!))
 const branches = computed(() => [...new Set(rows.value.map(r => r.branch))])
 function changeDate(value: unknown) {
   if (validDay(value)) {
@@ -39,7 +41,7 @@ function changeDate(value: unknown) {
   }
 }
 function navigate(step: number) {
-  changeDate(moveDay(date.value, step * (tab.value === 'day' ? 1 : 7)))
+  changeDate(tab.value === 'day' ? moveDay(date.value, step) : tab.value === 'month' ? moveMonth(date.value, step) : moveDay(date.value, step * 7))
 }
 function pending(r: Row) {
   return r.records.filter(x => !x.outdated && x.status === 'PENDIENTE')
@@ -98,7 +100,10 @@ const slice = computed(() => (page.value - 1) * 15)
 const visible = computed(() => filtered.value.slice(slice.value, slice.value + 15))
 const visiblePeople = computed(() => people.value.slice(slice.value, slice.value + 15))
 watch([tab, search, filter, branch], () => { page.value = 1 })
-watch(tab, () => { filter.value = 'all' })
+watch(tab, (t) => {
+  filter.value = 'all'
+  if (t === 'week' || t === 'month') span.value = t
+})
 useIntervalFn(() => { if (!selected.value && !busy.value && days.value.includes(today())) refresh() }, 60000)
 
 const form = ref(blankMarks())
@@ -221,6 +226,7 @@ function imported(day: string) {
       <div class="flex flex-wrap items-center gap-2">
         <UiTabs v-model="tab" class="mr-auto">
           <UiTabsList class="h-auto flex-wrap">
+            <UiTabsTrigger value="month"><CalendarRangeIcon /> Mes</UiTabsTrigger>
             <UiTabsTrigger value="week"><CalendarDaysIcon /> Semana</UiTabsTrigger>
             <UiTabsTrigger value="day"><ListIcon /> Día</UiTabsTrigger>
             <UiTabsTrigger value="review"><ClipboardCheckIcon /> Por revisar <UiBadge variant="secondary">{{ reviewCount }}</UiBadge></UiTabsTrigger>
@@ -247,21 +253,21 @@ function imported(day: string) {
         </UiButton>
       </div>
       <p class="text-sm text-muted-foreground">
-        <template v-if="tab === 'week'">{{ people.length }} trabajadores · Selecciona un día para ver el turno, las horas reales y las solicitudes.</template>
+        <template v-if="tab === 'week' || tab === 'month'">{{ people.length }} trabajadores · Selecciona un día para ver el turno, las horas reales y las solicitudes.</template>
         <template v-else-if="tab === 'day'">Selecciona «Registrar» para ingresar las horas o abre una jornada para corregirla.</template>
-        <template v-else>Incidencias, horas extras y solicitudes de la semana. Las solicitudes pendientes aparecen primero.</template>
+        <template v-else>Incidencias, horas extras y solicitudes del periodo. Las solicitudes pendientes aparecen primero.</template>
       </p>
-      <div class="min-w-0 overflow-hidden rounded-xl border">
+      <div class="min-w-0 overflow-x-auto rounded-xl border">
         <UiEmpty v-if="!filtered.length">
           <UiEmptyTitle>{{ tab === 'review' ? 'No hay jornadas por revisar' : 'Sin resultados para esta selección' }}</UiEmptyTitle>
-          <UiButton variant="outline" @click="search = ''; branch = 'all'; filter = 'all'; tab = 'week'">Ver toda la semana</UiButton>
+          <UiButton variant="outline" @click="search = ''; branch = 'all'; filter = 'all'; tab = 'week'">Ver todo el periodo</UiButton>
         </UiEmpty>
-        <UiTable v-else-if="tab === 'week'">
+        <UiTable v-else-if="tab === 'week' || tab === 'month'">
           <UiTableHeader>
             <UiTableRow>
               <UiTableHead class="sticky left-0 z-10 bg-background pl-4">Trabajador</UiTableHead>
-              <UiTableHead v-for="(d, i) in days" :key="d" class="min-w-24 text-center" :class="date === d && 'bg-primary/5'">
-                <UiButton variant="ghost" size="sm" @click="tab = 'day'; changeDate(d)">{{ weekdays[i] }} {{ short(d) }}</UiButton>
+              <UiTableHead v-for="d in days" :key="d" class="min-w-24 text-center" :class="date === d && 'bg-primary/5'">
+                <UiButton variant="ghost" size="sm" @click="tab = 'day'; changeDate(d)">{{ dayName(d) }} {{ short(d) }}</UiButton>
               </UiTableHead>
               <UiTableHead class="text-center">Total</UiTableHead>
             </UiTableRow>
@@ -317,7 +323,7 @@ function imported(day: string) {
           </UiTableBody>
         </UiTable>
       </div>
-      <OrganizationListPagination v-model="page" :total="tab === 'week' ? people.length : filtered.length" :page-size="15" />
+      <OrganizationListPagination v-model="page" :total="tab === 'week' || tab === 'month' ? people.length : filtered.length" :page-size="15" />
     </template>
     <UiSheet :open="!!current" @update:open="v => { if (!v && !busy) selected = '' }">
       <UiSheetContent v-if="current" class="data-[side=right]:w-full data-[side=right]:sm:max-w-lg">

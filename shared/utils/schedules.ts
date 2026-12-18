@@ -1,4 +1,13 @@
 export const weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+export const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
+export const monthStart = (date: string) => date.slice(0, 7) + '-01'
+export const daysInMonth = (date: string) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate()
+export function moveMonth(date: string, offset: number) {
+  const last = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) + offset, 0))
+  const day = Math.min(Number(date.slice(8, 10)), last.getUTCDate())
+  return isoDay(new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth(), day)))
+}
+export const monthLabel = (date: string) => months[Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4)
 export const isoDay = (date: Date) => date.toISOString().slice(0, 10)
 export const moveDay = (date: string, offset: number) => isoDay(new Date(Date.parse(date) + offset * 86400000))
 export const monday = (date: string) => moveDay(date, -((new Date(date).getUTCDay() + 6) % 7))

@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import type { Prisma } from '../generated/prisma/client'
 import { organizationId, requireCompanySession } from './company'
 import { loadPlanner } from './schedules'
-import { activeOn, calendarFor, dayKinds, isoDay, validDay, moveDay } from '#shared/utils/schedules'
+import { activeOn, calendarFor, dayKinds, isoDay, validDay, moveDay, monday, monthStart, daysInMonth } from '#shared/utils/schedules'
 import { blankMarks, elapsed, measure, requestKinds } from '#shared/utils/attendance'
 import { limaTime } from '#shared/utils/interviews'
 
@@ -15,6 +15,20 @@ export async function attendanceContext(event: H3Event) {
   const company = await usePrisma().company.findFirst({ where: { id: companyId, active: true }, select: { id: true } })
   if (!company) attendanceError('Empresa no disponible.', 404)
   return { companyId, authorId: user.id }
+}
+
+export async function attendanceSpan(db: Prisma.TransactionClient, companyId: string, focus: string, span: 'week' | 'month') {
+  const start = span === 'month' ? monthStart(focus) : monday(focus)
+  const count = span === 'month' ? daysInMonth(start) : 7
+  const last = moveDay(start, count - 1)
+  const closed = await db.timesheetPeriod.findMany({
+    where: { companyId, status: 'CERRADO', start: { lte: new Date(last) }, end: { gte: new Date(start) } },
+    select: { start: true, end: true },
+  })
+  const rows = await attendanceDay(db, companyId, start, count)
+  return { start, rows: rows.map(r => ({
+    ...r, locked: closed.some(p => r.date >= isoDay(p.start) && r.date <= isoDay(p.end)),
+  })) }
 }
 
 export async function attendanceDay(db: Prisma.TransactionClient, companyId: string, date: string, week: boolean | number = false, contractId?: string) {
