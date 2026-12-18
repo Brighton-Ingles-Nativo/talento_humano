@@ -34,8 +34,11 @@ const message = ref('')
 const modal = ref('')
 const mine = ref(false)
 const self = (r: Review) => r.employeeId === data.value?.me
-const tasks = computed(() => data.value?.reviews.filter(r => data.value?.me && ((self(r) && r.selfWeight > 0) || r.supervisorId === data.value.me)) ?? [])
-const pending = computed(() => tasks.value.filter(r => phase(byPeriod(r.periodId)!) === 'Vigente' && !(self(r) ? r.selfAt : r.managerAt)))
+const upwardTask = (r: Review) => r.upward.find(a => a.employeeId === data.value?.me)
+const sent = (r: Review) => upwardTask(r)?.sentAt ?? (self(r) ? r.selfAt : r.managerAt)
+const percent = (score?: number) => score === undefined ? '—' : score * 20 + '%'
+const tasks = computed(() => data.value?.reviews.filter(r => data.value?.me && ((self(r) && r.selfWeight > 0) || upwardTask(r) || r.supervisorId === data.value.me)) ?? [])
+const pending = computed(() => tasks.value.filter(r => phase(byPeriod(r.periodId)!) === 'Vigente' && !sent(r)))
 const answering = ref<Review>()
 const scores = ref<string[]>([])
 const comment = ref('')
@@ -45,7 +48,7 @@ const history = computed(() => data.value?.periods.flatMap(p => {
   const r = data.value?.reviews.find(r => r.employeeId === details.value?.employeeId && r.periodId === p.id)
   return r?.result ? [{ title: p.title, score: r.result.score, form: byForm(r.formId)?.title }] : []
 }) ?? [])
-const follow = reactive({ feedback: '', plan: '', deadline: '', resolved: false, decision: '' })
+const follow = reactive({ feedback: '', plan: '', deadline: '', resolved: false, decision: '', continuity: '' })
 const periodForm = reactive({ id: '', title: '', start: '', end: '' })
 const form = reactive({ id: '', title: '', questions: [] as ReviewQuestion[] })
 const presets = [
@@ -70,7 +73,7 @@ const filtered = computed(() => available.value.filter(w => (Object.keys(filters
   && (w.name + ' ' + w.dni).toLowerCase().includes(query.value.trim().toLowerCase())))
 const chosenWorkers = computed(() => filtered.value.filter(w => chosen.value.includes(w.id)))
 const boss = (id: string | null) => data.value?.workers.find(w => w.id === id)?.name
-const invalid = computed(() => mode.value !== 'self' && chosenWorkers.value.some(w => {
+const invalid = computed(() => mode.value === 'upward' ? chosenWorkers.value.some(w => !data.value?.workers.some(e => e.supervisorId === w.id)) : mode.value !== 'self' && chosenWorkers.value.some(w => {
   const id = supervisor.value === 'saved' ? w.supervisorId : supervisor.value
   return !boss(id) || id === w.id
 }))
@@ -93,7 +96,7 @@ function editForm(f?: Form, copy = false) {
 function openReview(r: Review) {
   message.value = ''
   details.value = r
-  Object.assign(follow, { feedback: r.feedback, plan: r.plan, deadline: r.deadline ? day(r.deadline) : '', resolved: r.resolved, decision: r.decision })
+  Object.assign(follow, { feedback: r.feedback, plan: r.plan, deadline: r.deadline ? day(r.deadline) : '', resolved: r.resolved, decision: r.decision, continuity: r.continuity ?? '' })
 }
 function answer(r: Review) {
   answering.value = r
@@ -121,12 +124,13 @@ async function send(action: string, body: object) {
   finally { busy.value = false }
 }
 function assign() {
-  send('assign', { periodId: selected.value, formId: formId.value, employees: chosenWorkers.value.map(w => w.id), objective: objective.value,
+  send('assign', { mode: mode.value, periodId: selected.value, formId: formId.value, employees: chosenWorkers.value.map(w => w.id), objective: objective.value,
     selfWeight: mode.value === 'self' ? 100 : mode.value === 'manager' ? 0 : weight.value, supervisorId: supervisor.value === 'saved' ? null : supervisor.value })
 }
 function progress(r: Review) {
-  if (r.decision) return 'Revisada'
+  if (r.reviewedAt) return 'Revisada'
   if (r.result) return 'Lista para revisión'
+  if (r.upward.length) return 'Subordinados · ' + r.upward.filter(a => a.sentAt).length + '/' + r.upward.length
   if (r.selfWeight > 0 && !r.selfAt && r.supervisorId && !r.managerAt) return 'Faltan ambas respuestas'
   return !r.selfAt && r.selfWeight > 0 ? 'Falta autoevaluación' : 'Falta el superior'
 }
@@ -147,9 +151,10 @@ function progress(r: Review) {
         <strong>{{ self(r) ? 'Autoevaluación' : r.employee.fullName }} · {{ byPeriod(r.periodId)?.title }}</strong>
         <p class="text-sm">{{ byForm(r.formId)?.title }} · {{ display(byPeriod(r.periodId)!.start) }} al {{ display(byPeriod(r.periodId)!.end) }}</p>
         <UiButton v-if="pending.includes(r)" class="w-fit" @click="answer(r)">Responder</UiButton>
-        <UiBadge v-else variant="secondary">{{ (self(r) ? r.selfAt : r.managerAt) ? 'Enviada' : phase(byPeriod(r.periodId)!) }}</UiBadge>
+        <UiBadge v-else variant="secondary">{{ sent(r) ? 'Enviada' : phase(byPeriod(r.periodId)!) }}</UiBadge>
         <template v-if="self(r) && r.reviewedAt">
-          <strong>Resultado · {{ r.result?.score }}/5</strong>
+          <strong>Resultado · {{ r.result?.score }}%</strong>
+          <p v-if="r.continuity">Continuidad laboral · {{ r.continuity === 'CONTINUA' ? 'Continúa' : 'No continúa' }}</p>
           <p>{{ r.feedback }}</p><p v-if="r.plan">{{ r.plan }} · {{ r.resolved ? 'Cumplido' : 'Hasta ' + display(r.deadline!) }}</p>
         </template>
       </UiCard>
@@ -207,10 +212,11 @@ function progress(r: Review) {
             </UiField>
             <UiField><UiFieldLabel>¿Quién evalúa?</UiFieldLabel>
               <UiSelect v-model="mode"><UiSelectTrigger class="w-full"><UiSelectValue /></UiSelectTrigger>
-                <UiSelectContent><UiSelectItem value="both">Superior y trabajador</UiSelectItem><UiSelectItem value="manager">Solo superior</UiSelectItem><UiSelectItem value="self">Solo autoevaluación</UiSelectItem></UiSelectContent>
+                <UiSelectContent><UiSelectItem value="upward">Subordinados evalúan al jefe</UiSelectItem><UiSelectItem value="both">Superior y trabajador</UiSelectItem><UiSelectItem value="manager">Solo superior</UiSelectItem><UiSelectItem value="self">Solo autoevaluación</UiSelectItem></UiSelectContent>
               </UiSelect>
             </UiField>
-            <UiField v-if="mode !== 'self'"><UiFieldLabel>Superior directo</UiFieldLabel>
+            <p v-if="mode === 'upward'" class="text-sm text-muted-foreground sm:col-span-2">Selecciona los jefes evaluados. Cada subordinado con contrato vigente recibirá el formulario en Mis evaluaciones. Sus respuestas tienen el mismo peso.</p>
+            <UiField v-if="mode !== 'self' && mode !== 'upward'"><UiFieldLabel>Superior directo</UiFieldLabel>
               <UiSelect v-model="supervisor"><UiSelectTrigger class="w-full"><UiSelectValue /></UiSelectTrigger>
                 <UiSelectContent><UiSelectItem value="saved">Usar el superior de cada contrato</UiSelectItem>
                   <UiSelectItem v-for="w in data.workers" :key="w.id" :value="w.id">{{ w.name }} · {{ w.position }} · {{ w.dni }}</UiSelectItem>
@@ -234,22 +240,22 @@ function progress(r: Review) {
             <label class="flex items-center gap-2 text-sm"><UiCheckbox :model-value="!!filtered.length && chosen.length === filtered.length" @update:model-value="v => chosen = v ? filtered.map(w => w.id) : []" /> Seleccionar resultados ({{ filtered.length }})</label>
             <UiButton type="submit" :disabled="busy || !formId || !chosenWorkers.length || invalid">Asignar ({{ chosenWorkers.length }})</UiButton>
           </div>
-          <UiFieldError v-if="invalid">Selecciona un superior vigente distinto de los trabajadores evaluados.</UiFieldError>
+          <UiFieldError v-if="invalid">{{ mode === 'upward' ? 'Selecciona jefes con subordinados vigentes.' : 'Selecciona un superior vigente distinto de los trabajadores evaluados.' }}</UiFieldError>
           <UiFieldError v-if="message && !modal && !remove">{{ message }}</UiFieldError>
           <label v-for="w in filtered" :key="w.id" class="flex cursor-pointer flex-wrap items-center gap-3 border-b pb-3 text-sm">
             <UiCheckbox :model-value="chosen.includes(w.id)" @update:model-value="v => chosen = v ? [...chosen, w.id] : chosen.filter(id => id !== w.id)" />
             <span class="mr-auto"><strong>{{ w.name }}</strong> · {{ w.dni }}<br>{{ w.branch }} / {{ w.area }} / {{ w.position }}</span>
-            <span v-if="mode !== 'self'" class="text-muted-foreground">{{ boss(supervisor === 'saved' ? w.supervisorId : supervisor) ?? 'Sin superior asignado' }}</span>
+            <span v-if="mode !== 'self' && mode !== 'upward'" class="text-muted-foreground">{{ boss(supervisor === 'saved' ? w.supervisorId : supervisor) ?? 'Sin superior asignado' }}</span>
           </label>
         </form>
         <p v-else class="text-sm">No quedan trabajadores con contrato vigente por asignar.</p>
         <h3 class="font-semibold">Asignados ({{ rows.length }})</h3>
         <div v-for="r in rows" :key="r.id" class="flex flex-wrap items-center gap-2 border-b pb-3 text-sm">
           <div class="mr-auto"><strong>{{ r.employee.fullName }}</strong> · {{ byForm(r.formId)?.title }}
-            <p>{{ r.selfWeight ? 'Autoevaluación ' + r.selfWeight + '% ' : '' }}{{ r.supervisor ? 'Superior · ' + r.supervisor.fullName + ' (' + (100 - r.selfWeight) + '%)' : '' }}</p>
+            <p>{{ r.upward.length ? r.upward.length + ' subordinados asignados' : '' }}{{ r.selfWeight ? 'Autoevaluación ' + r.selfWeight + '% ' : '' }}{{ r.supervisor ? 'Superior · ' + r.supervisor.fullName + ' (' + (100 - r.selfWeight) + '%)' : '' }}</p>
           </div>
           <UiBadge variant="secondary">{{ progress(r) }}</UiBadge>
-          <UiButton v-if="!r.selfAt && !r.managerAt" size="sm" variant="outline" @click="message = ''; remove = r">Retirar</UiButton>
+          <UiButton v-if="!r.selfAt && !r.managerAt && !r.upward.some(a => a.sentAt)" size="sm" variant="outline" @click="message = ''; remove = r">Retirar</UiButton>
         </div>
       </UiTabsContent>
       <UiTabsContent v-if="period" value="results" class="min-w-0 space-y-4">
@@ -262,13 +268,13 @@ function progress(r: Review) {
           </div>
           <UiInput v-model="resultQuery" placeholder="Buscar por trabajador, DNI, sede, área o cargo" aria-label="Buscar resultados" />
           <UiTable>
-            <UiTableHeader><UiTableRow><UiTableHead>Trabajador</UiTableHead><UiTableHead>Superior</UiTableHead><UiTableHead>Estado</UiTableHead><UiTableHead>Nota</UiTableHead><UiTableHead>Plan de mejora</UiTableHead></UiTableRow></UiTableHeader>
+            <UiTableHeader><UiTableRow><UiTableHead>Trabajador</UiTableHead><UiTableHead>Evaluador</UiTableHead><UiTableHead>Estado</UiTableHead><UiTableHead>Nota</UiTableHead><UiTableHead>Plan de mejora</UiTableHead></UiTableRow></UiTableHeader>
             <UiTableBody>
               <UiTableRow v-for="r in results" :key="r.id" class="cursor-pointer" @click="openReview(r)">
                 <UiTableCell><UiButton variant="link" class="h-auto p-0">{{ r.employee.fullName }}</UiButton><p class="text-xs text-muted-foreground">{{ r.area }} · {{ r.position }}</p></UiTableCell>
-                <UiTableCell>{{ r.supervisor?.fullName ?? '—' }}</UiTableCell>
+                <UiTableCell>{{ r.upward.length ? r.upward.length + ' subordinados' : r.supervisor?.fullName ?? '—' }}</UiTableCell>
                 <UiTableCell><UiBadge :variant="r.result ? 'default' : 'secondary'">{{ progress(r) }}</UiBadge></UiTableCell>
-                <UiTableCell>{{ r.result ? r.result.score + '/5' : '—' }}</UiTableCell>
+                <UiTableCell>{{ r.result ? r.result.score + '%' : '—' }}</UiTableCell>
                 <UiTableCell>{{ !r.deadline ? '—' : r.resolved ? 'Cumplido' : (day(r.deadline) < data.today ? 'Vencido · ' : 'Hasta ') + display(r.deadline) }}</UiTableCell>
               </UiTableRow>
             </UiTableBody>
@@ -280,7 +286,7 @@ function progress(r: Review) {
       <UiDialogScrollContent class="min-w-0 grid-cols-1 p-4" :class="{ 'max-w-2xl': modal !== 'period' }">
         <UiDialogHeader class="pr-8">
           <UiDialogTitle>{{ modal === 'period' ? periodForm.id ? 'Editar periodo' : 'Nuevo periodo' : modal === 'form' ? form.id ? 'Editar formulario' : 'Nuevo formulario' : answering?.employee.fullName }}</UiDialogTitle>
-          <UiDialogDescription>{{ modal === 'period' ? 'Los evaluadores podrán responder entre ambas fechas.' : modal === 'form' ? 'Una pregunta con peso 2 vale el doble que una con peso 1.' : 'Escala de 1 a 5 · 1 es el nivel más bajo y 5 el más alto. El envío es definitivo.' }}</UiDialogDescription>
+          <UiDialogDescription>{{ modal === 'period' ? 'Los evaluadores podrán responder entre ambas fechas.' : modal === 'form' ? 'Una pregunta con peso 2 vale el doble que una con peso 1.' : 'Escala de 20% a 100%. El envío es definitivo.' }}</UiDialogDescription>
         </UiDialogHeader>
         <form v-if="modal === 'period'" class="space-y-4" @submit.prevent="send('period', periodForm)">
           <UiField><UiFieldLabel for="period-title">Nombre</UiFieldLabel><UiInput id="period-title" v-model="periodForm.title" maxlength="150" required /></UiField>
@@ -314,7 +320,7 @@ function progress(r: Review) {
           <div v-for="(q, i) in byForm(answering.formId)?.questions" :key="i" class="space-y-2 border-b pb-3">
             <strong>{{ q.competency }}</strong><p class="text-sm">{{ q.prompt }}</p>
             <UiRadioGroup v-model="scores[i]" required :aria-label="q.prompt" class="flex flex-wrap gap-4">
-              <label v-for="n in 5" :key="n" class="flex items-center gap-2"><UiRadioGroupItem :value="String(n)" />{{ n }}</label>
+              <label v-for="n in 5" :key="n" class="flex items-center gap-2"><UiRadioGroupItem :value="String(n)" />{{ n * 20 }}%</label>
             </UiRadioGroup>
           </div>
           <UiField><UiFieldLabel for="comment">Observaciones</UiFieldLabel><UiTextarea id="comment" v-model="comment" maxlength="2000" /></UiField>
@@ -342,6 +348,10 @@ function progress(r: Review) {
           <strong>{{ period?.title }} · {{ byForm(details.formId)?.title }}</strong>
           <p>Asignada el {{ limaTime(details.assignedAt) }} · {{ progress(details) }}</p>
           <p v-if="details.objective">Objetivo · {{ details.objective }}</p>
+          <div v-for="a in details.upward" :key="a.employeeId" class="rounded-lg bg-muted p-3">
+            <strong>{{ a.employee.fullName }}</strong> · {{ a.sentAt ? limaTime(a.sentAt) : 'Pendiente' }}
+            <p>{{ a.comment }}</p>
+          </div>
           <div v-if="details.selfWeight" class="rounded-lg bg-muted p-3">
             <strong>Autoevaluación ({{ details.selfWeight }}%)</strong> · {{ details.selfAt ? limaTime(details.selfAt) : 'Pendiente' }}
             <p>{{ details.selfComment }}</p>
@@ -351,19 +361,19 @@ function progress(r: Review) {
             <p>{{ details.managerComment }}</p>
           </div>
           <template v-if="details.result">
-            <h3 class="font-semibold">Resultado · {{ details.result.score }}/5</h3>
-            <div class="flex flex-wrap gap-2"><UiBadge v-for="c in details.result.competencies" :key="c.name" variant="secondary">{{ c.name }} · {{ c.score }}/5</UiBadge></div>
+            <h3 class="font-semibold">Resultado · {{ details.result.score }}%</h3>
+            <div class="flex flex-wrap gap-2"><UiBadge v-for="c in details.result.competencies" :key="c.name" variant="secondary">{{ c.name }} · {{ c.score }}%</UiBadge></div>
           </template>
           <details>
             <summary class="cursor-pointer font-medium">Respuestas por pregunta</summary>
             <div v-for="(q, i) in byForm(details.formId)?.questions" :key="i" class="border-b py-2">
               <p>{{ q.competency }} · {{ q.prompt }}</p>
-              <p class="text-muted-foreground">Peso {{ q.weight }} · Autoevaluación {{ details.selfScores[i] ?? '—' }} · Superior {{ details.managerScores[i] ?? '—' }} · Total {{ details.result?.values[i] ?? '—' }}</p>
+              <p class="text-muted-foreground">Peso {{ q.weight }} · Autoevaluación {{ percent(details.selfScores[i]) }} · Superior {{ percent(details.managerScores[i]) }} · Total {{ details.result ? details.result.values[i] + '%' : '—' }}</p><p v-for="a in details.upward" :key="a.employeeId">{{ a.employee.fullName }} · {{ percent(a.scores[i]) }}</p>
             </div>
           </details>
           <div v-if="history.length" class="space-y-1">
             <strong>Comparación entre periodos</strong>
-            <p v-for="h in history" :key="h.title">{{ h.title }} · {{ h.form }} · {{ h.score }}/5</p>
+            <p v-for="h in history" :key="h.title">{{ h.title }} · {{ h.form }} · {{ h.score }}%</p>
           </div>
           <form v-if="details.result" class="space-y-4 border-t pt-4" @submit.prevent="send('follow', { ...follow, id: details.id, version: details.version })">
             <UiField><UiFieldLabel for="feedback">Retroalimentación</UiFieldLabel><UiTextarea id="feedback" v-model="follow.feedback" maxlength="2000" /></UiField>
@@ -372,14 +382,16 @@ function progress(r: Review) {
               <UiField><UiFieldLabel for="deadline">Fecha límite</UiFieldLabel><UiInput id="deadline" v-model="follow.deadline" type="date" required /></UiField>
               <label class="flex items-center gap-2"><UiCheckbox v-model="follow.resolved" /> Plan cumplido</label>
             </template>
+            <UiField v-if="!details.continuity"><UiFieldLabel>Continuidad laboral</UiFieldLabel><UiSelect v-model="follow.continuity"><UiSelectTrigger><UiSelectValue placeholder="Pendiente de decisión" /></UiSelectTrigger><UiSelectContent><UiSelectItem value="CONTINUA">Continúa</UiSelectItem><UiSelectItem value="NO_CONTINUA">No continúa</UiSelectItem></UiSelectContent></UiSelect></UiField>
+            <strong v-else>Decisión · {{ details.continuity === 'CONTINUA' ? 'Continúa' : 'No continúa' }}</strong>
             <p v-if="details.reviewedAt">Revisada por {{ details.reviewedBy }} el {{ limaTime(details.reviewedAt) }} · {{ details.decision }}</p>
             <UiField v-else>
-              <UiFieldLabel for="decision">Decisión gerencial (opcional)</UiFieldLabel>
+              <UiFieldLabel for="decision">Observaciones de gerencia (opcional)</UiFieldLabel>
               <UiTextarea id="decision" v-model="follow.decision" maxlength="1000" />
               <UiFieldDescription>Al registrar la decisión se valida el resultado y se comparte la nota, la retroalimentación y el plan con el trabajador. La decisión queda registrada de forma definitiva.</UiFieldDescription>
             </UiField>
             <UiFieldError v-if="message">{{ message }}</UiFieldError>
-            <UiButton type="submit" :disabled="busy">{{ follow.decision.trim() && !details.reviewedAt ? 'Validar y compartir resultado' : 'Guardar seguimiento' }}</UiButton>
+            <UiButton type="submit" :disabled="busy">{{ follow.continuity && !details.continuity ? 'Validar y compartir resultado' : 'Guardar seguimiento' }}</UiButton>
           </form>
         </div>
       </UiSheetContent>

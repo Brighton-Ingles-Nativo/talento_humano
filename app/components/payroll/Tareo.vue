@@ -257,7 +257,7 @@ async function download() {
             <UiTable>
               <UiTableHeader><UiTableRow>
                 <UiTableHead class="sticky left-0 bg-background pl-4">Trabajador</UiTableHead>
-                <UiTableHead v-for="h in ['Días trabajados', 'Ordinarias', 'Extras aprobadas', 'Faltas', 'Tardanzas', 'Permisos', 'Descansos médicos', 'Feriados', 'No laborables', 'Descansos']" :key="h" class="text-center">{{ h }}</UiTableHead>
+                <UiTableHead v-for="h in ['Días trabajados', 'Ordinarias', 'Extras aprobadas', 'Faltas', 'Tardanzas', 'Permisos', 'Vacaciones', 'Descansos médicos', 'Feriados', 'No laborables', 'Descansos']" :key="h" class="text-center">{{ h }}</UiTableHead>
               </UiTableRow></UiTableHeader>
               <UiTableBody>
                 <UiTableRow v-for="r in rows.slice(offset, offset + 15)" :key="r.id" class="text-center tabular-nums">
@@ -265,7 +265,7 @@ async function download() {
                   <UiTableCell>{{ r.days }}</UiTableCell><UiTableCell>{{ prettyMinutes(r.ordinary) }}</UiTableCell><UiTableCell>{{ prettyMinutes(r.extra) }}</UiTableCell>
                   <UiTableCell :class="r.absent > 0 && 'text-destructive'">{{ r.absent }}</UiTableCell>
                   <UiTableCell>{{ r.late }} <span v-if="r.late" class="text-muted-foreground">· {{ r.lateMinutes }} min</span></UiTableCell>
-                  <UiTableCell>{{ r.permits }}</UiTableCell><UiTableCell>{{ r.medical }}</UiTableCell><UiTableCell>{{ r.holidays }}</UiTableCell><UiTableCell>{{ r.nonWorking }}</UiTableCell><UiTableCell>{{ r.rest }}</UiTableCell>
+                  <UiTableCell>{{ r.permits }}</UiTableCell><UiTableCell>{{ r.vacations ?? 0 }}</UiTableCell><UiTableCell>{{ r.medical }}</UiTableCell><UiTableCell>{{ r.holidays }}</UiTableCell><UiTableCell>{{ r.nonWorking }}</UiTableCell><UiTableCell>{{ r.rest }}</UiTableCell>
                 </UiTableRow>
               </UiTableBody>
             </UiTable>

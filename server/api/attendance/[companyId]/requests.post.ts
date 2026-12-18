@@ -21,6 +21,7 @@ export default defineEventHandler(async (event) => {
       if (action === 'APROBADA' || action === 'RECHAZADA') {
         const record = await tx.attendanceRequest.findFirst({ where: { id: field('id'), contract: scope, status: 'PENDIENTE' } })
         if (!record) attendanceError('Solicitud no disponible.', 409)
+        if (record.kind === 'VACACIONES') attendanceError('Gestiona las vacaciones desde el expediente laboral.')
         await checkPeriod(tx, companyId, record.start, record.end)
         if (action === 'APROBADA' && ['EXTRA', 'JUSTIFICACION'].includes(record.kind)) {
           const rows = await attendanceDay(tx, companyId, isoDay(record.start))
@@ -32,6 +33,7 @@ export default defineEventHandler(async (event) => {
           data: { status: action, reviewerId: authorId, reviewedAt: new Date() }, select: { id: true } })
       }
       const kind = field('kind')
+      if (kind === 'VACACIONES') attendanceError('Gestiona las vacaciones desde el expediente laboral.')
       const contractId = field('contractId')
       const reason = field('reason')
       const start = field('start')
@@ -49,7 +51,7 @@ export default defineEventHandler(async (event) => {
       if (kind === 'JUSTIFICACION' && !row.issues.length) attendanceError('No hay incidencias que justificar.')
       if (leave) {
         const overlap = await tx.attendanceRequest.findFirst({ where: {
-          contractId, kind: { in: ['PERMISO', 'MEDICO'] }, status: { not: 'RECHAZADA' },
+          contractId, kind: { in: ['PERMISO', 'MEDICO', 'VACACIONES'] }, status: { not: 'RECHAZADA' },
           start: { lte: new Date(end) }, end: { gte: new Date(start) },
         } })
         if (overlap) attendanceError('Ya hay una solicitud para ese periodo.', 409)

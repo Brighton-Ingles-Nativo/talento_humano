@@ -110,6 +110,7 @@ const version = ref(0)
 const busy = ref(false)
 const message = ref('')
 const section = ref('marks')
+const editableKinds = { PERMISO: requestKinds.PERMISO, MEDICO: requestKinds.MEDICO, EXTRA: requestKinds.EXTRA, JUSTIFICACION: requestKinds.JUSTIFICACION }
 const kind = ref<keyof typeof requestKinds>('PERMISO')
 const until = ref('')
 const note = ref('')
@@ -388,7 +389,8 @@ function imported(day: string) {
                 <p>{{ x.start }} – {{ x.end }} · {{ x.author }}</p><p class="wrap-anywhere">{{ x.reason }}</p>
                 <UiBadge variant="secondary">{{ x.outdated ? 'Jornada modificada' : x.status }}</UiBadge> {{ x.reviewer }}
                 <UiButton v-if="x.document" variant="outline" size="sm" @click="download(x.id)">Descargar PDF</UiButton>
-                <div v-if="!current.locked && x.status === 'PENDIENTE' && !x.outdated" class="flex gap-2">
+                <UiButton v-if="x.kind === 'VACACIONES' && x.status === 'PENDIENTE'" as-child size="sm" variant="outline"><NuxtLink to="/seleccion/expediente">Gestionar vacaciones</NuxtLink></UiButton>
+                <div v-else-if="!current.locked && x.status === 'PENDIENTE' && !x.outdated" class="flex gap-2">
                   <UiButton size="sm" :disabled="busy" @click="save('APROBADA', x.id)">Aprobar</UiButton>
                   <UiButton size="sm" variant="outline" :disabled="busy" @click="save('RECHAZADA', x.id)">Rechazar</UiButton>
                 </div>
@@ -399,7 +401,7 @@ function imported(day: string) {
                   <UiSelect v-model="kind">
                     <UiSelectTrigger id="kind" class="w-full"><UiSelectValue /></UiSelectTrigger>
                     <UiSelectContent>
-                      <UiSelectItem v-for="(label, key) in requestKinds" :key="key" :value="key" :disabled="key === 'EXTRA' ? !current.metrics.extra : key === 'JUSTIFICACION' && !current.issues.length">{{ label }}</UiSelectItem>
+                      <UiSelectItem v-for="(label, key) in editableKinds" :key="key" :value="key" :disabled="key === 'EXTRA' ? !current.metrics.extra : key === 'JUSTIFICACION' && !current.issues.length">{{ label }}</UiSelectItem>
                     </UiSelectContent>
                   </UiSelect>
                 </UiField>

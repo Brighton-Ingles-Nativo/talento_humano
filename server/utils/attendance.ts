@@ -17,14 +17,14 @@ export async function attendanceContext(event: H3Event) {
   return { companyId, authorId: user.id }
 }
 
-export async function attendanceDay(db: Prisma.TransactionClient, companyId: string, date: string, week: boolean | number = false) {
+export async function attendanceDay(db: Prisma.TransactionClient, companyId: string, date: string, week: boolean | number = false, contractId?: string) {
   if (!validDay(date)) attendanceError('Fecha inválida.')
   const day = new Date(date)
   const count = typeof week === 'number' ? week : week ? 7 : 1
   const last = new Date(moveDay(date, count - 1))
-  const scope = { employee: { companyId }, branch: { companyId } }
+  const scope = { id: contractId, employee: { companyId }, branch: { companyId } }
   const [planner, contracts, requests] = await Promise.all([
-    loadPlanner(db, companyId),
+    loadPlanner(db, companyId, contractId),
     db.employmentContract.findMany({
       where: { ...scope, startDate: { lte: last }, OR: [{ endDate: null }, { endDate: { gte: day } }] },
       select: { id: true, employee: { select: { dni: true } }, punches: {
@@ -58,7 +58,7 @@ export async function attendanceDay(db: Prisma.TransactionClient, companyId: str
         outdated: (r.kind === 'EXTRA' || r.kind === 'JUSTIFICACION') && (r.version !== version || (r.kind === 'EXTRA' && r.minutes !== metrics.extra)),
       }))
       const approved = records.filter(r => !r.outdated && r.status === 'APROBADA')
-      const leave = approved.find(r => r.kind === 'PERMISO' || r.kind === 'MEDICO')
+      const leave = approved.find(r => ['PERMISO', 'MEDICO', 'VACACIONES'].includes(r.kind))
       const justified = approved.some(r => r.kind === 'JUSTIFICACION')
       const issues: string[] = []
       if (metrics.absent && !leave) issues.push('Falta')

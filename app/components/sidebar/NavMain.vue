@@ -23,6 +23,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
           { title: 'Postulaciones', url: '/seleccion/postulaciones' },
           { title: 'Banco de talentos', url: '/seleccion/banco-de-talentos' },
           { title: 'Contrataciones', url: '/seleccion/contrataciones' },
+          { title: 'Expediente laboral', url: '/seleccion/expediente' },
         ],
       },
       {
@@ -34,7 +35,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
           { title: 'Tareo', url: '/planillas/tareo' },
           { title: 'Remuneraciones', url: '/planillas/remuneraciones' },
           { title: 'Periodos de pago', url: '/planillas/periodos-de-pago' },
-          //{ title: 'Boletas' },
+          { title: 'Boletas de pago', url: '/planillas/boletas' },
           //{ title: 'Historial' },
         ],
       },
@@ -47,7 +48,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
       { title: 'Bienestar', icon: HeartHandshakeIcon, items: [] },
     ],
   },
-  { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [] }] },
+  { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [{ title: 'Mi información laboral', url: '/mi-informacion' }] }] },
 ]
 
 const route = useRoute()

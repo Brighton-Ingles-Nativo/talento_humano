@@ -167,7 +167,7 @@ async function download() {
             <div class="col-span-2"><dt>Último contenido</dt><dd>{{ current.last?.name ?? 'Sin actividad' }}</dd></div>
           </dl>
           <div v-if="!current.finished" class="rounded-lg border p-3">
-            <strong>Pendiente para finalizar</strong>
+            <strong>Pendiente para finalizar</strong><p v-if="!current.required.length">RRHH debe activar un examen obligatorio.</p>
             <p v-if="current.done < lessons.length">Lecciones por completar · {{ lessons.length - current.done }}</p>
             <p v-for="e in current.pending" :key="e.id">{{ e.title }} · {{ e.attempts[0] ? attemptState(e.attempts[0], e.minimum) : 'Sin iniciar' }}</p>
           </div>

@@ -27,10 +27,10 @@ export default defineEventHandler(async (event) => {
         if (start > end) courseError('El inicio debe ser anterior o igual al cierre.')
         if (!b.id) return tx.reviewPeriod.create({ data: { companyId, title, start, end }, select: { id: true } })
         const id = validId(b.id)
-        const period = await tx.reviewPeriod.findFirst({ where: { id, companyId }, include: { reviews: { select: { selfAt: true, managerAt: true } } } })
+        const period = await tx.reviewPeriod.findFirst({ where: { id, companyId }, include: { reviews: { select: { selfAt: true, managerAt: true, upward: { select: { sentAt: true } } } } } })
         if (!period) courseError('Periodo no disponible.', 404)
         for (const r of period.reviews) {
-          for (const submitted of [r.selfAt, r.managerAt]) {
+          for (const submitted of [r.selfAt, r.managerAt, ...r.upward.map(a => a.sentAt)]) {
             if (!submitted) continue
             const day = date(limaTime(submitted).slice(0, 10))
             if (day < start || day > end) courseError('Las fechas deben incluir las respuestas ya recibidas.')
@@ -57,7 +57,8 @@ export default defineEventHandler(async (event) => {
         if (!await tx.reviewForm.findFirst({ where: { id: formId, companyId } })) courseError('Formulario no disponible.')
         if (!Array.isArray(b.employees) || !b.employees.length) courseError('Selecciona trabajadores.')
         const ids: string[] = b.employees.map(validId)
-        const selfWeight = integer(b.selfWeight, 0, 100)
+        const upward = b.mode === 'upward'
+        const selfWeight = upward ? 100 : integer(b.selfWeight, 0, 100)
         const objective = courseText(b.objective, 1000, true)
         const employees = await tx.employee.findMany({
           where: { companyId, id: { in: ids }, contracts: { some: active } },
@@ -75,21 +76,40 @@ export default defineEventHandler(async (event) => {
         if (selfWeight < 100 && b.supervisorId) {
           await tx.employmentContract.updateMany({ where: { id: { in: employees.map(e => e.contracts[0]!.id) } }, data: { supervisorId: validId(b.supervisorId) } })
         }
-        await tx.workerReview.createMany({ data: rows })
+        if (upward) {
+          const reports = await tx.employee.findMany({ where: { companyId, contracts: { some: active } }, select: {
+            id: true, contracts: { where: active, orderBy: { startDate: 'desc' }, take: 1, select: { supervisorId: true } },
+          } })
+          for (const row of rows) {
+            const evaluators = reports.filter(e => e.id !== row.employeeId && e.contracts[0]?.supervisorId === row.employeeId)
+            if (!evaluators.length) courseError('El jefe seleccionado no tiene subordinados con contrato vigente.')
+            await tx.workerReview.create({ data: { ...row, selfWeight: 0, upward: { create: evaluators.map(e => ({ employeeId: e.id })) } } })
+          }
+        }
+        else await tx.workerReview.createMany({ data: rows })
         return { id: periodId }
       }
       const id = validId(b?.id)
-      const review = await tx.workerReview.findFirst({ where: { id, period: { companyId } }, include: { period: true, form: true } })
+      const review = await tx.workerReview.findFirst({ where: { id, period: { companyId } }, include: { period: true, form: true, upward: true } })
       if (!review) courseError('Evaluación no disponible.', 404)
       const questions = review.form.questions as unknown as ReviewQuestion[]
       const select = { id: true } as const
       if (action === 'remove') {
-        if (review.selfAt || review.managerAt) courseError('La evaluación ya tiene respuestas.')
+        if (review.selfAt || review.managerAt || review.upward.some(a => a.sentAt)) courseError('La evaluación ya tiene respuestas.')
         return tx.workerReview.delete({ where: { id, version: review.version }, select })
       }
       if (action === 'answer') {
         if (today < review.period.start || today > review.period.end) courseError('Fuera del periodo de evaluación.')
         const me = await tx.employee.findFirst({ where: { companyId, userId, contracts: { some: active } } })
+        if (review.upward.length) {
+          const answer = review.upward.find(a => a.employeeId === me?.id)
+          if (!answer) courseError('Esta evaluación no está asignada a tu cuenta.', 403)
+          if (answer.sentAt) courseError('La evaluación ya fue enviada.', 409)
+          if (!Array.isArray(b.scores) || b.scores.length !== questions.length) courseError('Responde todas las preguntas.')
+          await tx.upwardAnswer.update({ where: { reviewId_employeeId: { reviewId: id, employeeId: answer.employeeId }, sentAt: null },
+            data: { sentAt: new Date(), scores: b.scores.map((s: unknown) => integer(s, 1, 5)), comment: courseText(b.comment, 2000, true) } })
+          return tx.workerReview.update({ where: { id }, data: { version: { increment: 1 } }, select })
+        }
         const self = me?.id === review.employeeId && review.selfWeight > 0
         if (!me || (!self && me.id !== review.supervisorId)) courseError('Esta evaluación no está asignada a tu cuenta.', 403)
         if (self ? review.selfAt : review.managerAt) courseError('La evaluación ya fue enviada.', 409)
@@ -108,10 +128,14 @@ export default defineEventHandler(async (event) => {
         const feedback = courseText(b.feedback, 2000, true)
         const decision = courseText(b.decision, 1000, true)
         const reviewer = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, username: true } })
+        const continuity = b.continuity || review.continuity || null
+        if (continuity && !['CONTINUA', 'NO_CONTINUA'].includes(continuity)) courseError('Decisión de continuidad inválida.')
+        if (review.continuity && review.continuity !== continuity) courseError('La decisión ya se registró.')
+        if (decision && !review.decision && !continuity) courseError('Selecciona la decisión sobre la continuidad.')
         if (review.decision && decision !== review.decision) courseError('La decisión ya se registró.')
         return tx.workerReview.update({ where: { id, version: integer(b.version, 1, 2147483647) }, select, data: {
           plan, deadline, feedback, resolved: !!plan && b.resolved === true, version: { increment: 1 },
-          ...decision && !review.decision ? { decision, reviewedAt: new Date(), reviewedBy: reviewer.name || reviewer.username } : {},
+          ...continuity && !review.continuity ? { continuity, decision, reviewedAt: new Date(), reviewedBy: reviewer.name || reviewer.username } : {},
         } })
       }
       courseError('Acción no disponible.')

@@ -288,6 +288,7 @@ model Employee {
   supervisedContracts EmploymentContract[] @relation("DirectSupervisor")
   reviews WorkerReview[] @relation("ReviewSubject")
   assignedReviews WorkerReview[] @relation("ReviewSupervisor")
+  upwardAnswers UpwardAnswer[]
 
   @@unique([companyId, dni])
   @@unique([companyId, userId])
@@ -440,6 +441,8 @@ model CourseEnrollment {
 }
 
 model EmploymentContract {
+  vacationCredit Int @default(0)
+  documents LaborDocument[]
   supervisorId String? @db.Uuid
   supervisor Employee? @relation("DirectSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
   branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
@@ -494,6 +497,8 @@ model ReviewForm {
 }
 
 model WorkerReview {
+  upward UpwardAnswer[]
+  continuity String?
   id String @id @default(uuid()) @db.Uuid
   periodId String @db.Uuid
   period ReviewPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
@@ -530,7 +535,42 @@ model WorkerReview {
   @@map("worker_reviews")
 }
 
+model UpwardAnswer {
+  reviewId String @db.Uuid
+  review WorkerReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  scores Int[] @default([])
+  comment String @default("")
+  sentAt DateTime? @db.Timestamptz(3)
+
+  @@id([reviewId, employeeId])
+  @@map("upward_answers")
+}
+
+model LaborDocument {
+  id String @id @default(uuid()) @db.Uuid
+  contractId String @db.Uuid
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind String
+  title String
+  path String
+  digest String
+  signedPath String?
+  signedDigest String?
+  signedAt DateTime? @db.Timestamptz(3)
+  signedBy String?
+  receivedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  periodId String? @db.Uuid
+  period TimesheetPeriod? @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, periodId])
+  @@map("labor_documents")
+}
+
 model TimesheetPeriod {
+  documents LaborDocument[]
   payEvents   PayPeriodEvent[]
   id          String   @id @default(uuid()) @db.Uuid
   companyId   String   @db.Uuid

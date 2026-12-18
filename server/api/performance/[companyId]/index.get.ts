@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
     db.reviewForm.findMany({ where: { companyId }, orderBy: { title: 'asc' } }),
     db.workerReview.findMany({
       where: { period: { companyId } }, orderBy: { employee: { fullName: 'asc' } },
-      include: { employee: { select: { fullName: true, dni: true } }, supervisor: { select: { fullName: true } } },
+      include: { upward: { include: { employee: { select: { fullName: true } } } }, employee: { select: { fullName: true, dni: true } }, supervisor: { select: { fullName: true } } },
     }),
   ])
   const templates = forms.map(f => ({ ...f, questions: f.questions as unknown as ReviewQuestion[] }))

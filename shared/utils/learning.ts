@@ -24,6 +24,6 @@ export function learningSummary(completions: (string | null | undefined)[], exam
   return {
     done, percent, missing,
     average: scores.length ? Math.round(100 * scores.reduce((s, v) => s + v, 0) / scores.length) / 100 : null,
-    finished: percent === 100 && !missing ? dates.sort().at(-1) : undefined,
+    finished: percent === 100 && exams.some(e => e.enabled && e.required) && !missing ? dates.sort().at(-1) : undefined,
   }
 }

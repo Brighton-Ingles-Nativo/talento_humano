@@ -2,6 +2,9 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { unlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { uploadsDirectory } from '../server/utils/uploads'
 import { usePrisma, disconnectPrisma } from '../server/utils/prisma'
 import { normalizeDniDate, parseHire } from '../shared/utils/hiring.ts'
 import { calendarFor, type Planner } from '../shared/utils/schedules.ts'
@@ -22,7 +25,7 @@ test('el avance de lecciones distingue la aprobación del curso y conserva el pr
   const exam = { enabled: true, required: true, minimum: 70, attempts: [attempt] }
   assert.equal(learningSummary([], []).finished, undefined)
   assert.equal(learningSummary([lesson, null], [exam]).percent, 50)
-  assert.equal(learningSummary([lesson], []).finished, lesson)
+  assert.equal(learningSummary([lesson], []).finished, undefined)
   assert.equal(learningSummary([lesson], [{ ...exam, attempts: [] }]).finished, undefined)
   assert.equal(learningSummary([lesson], [{ ...exam, attempts: [{ ...attempt, score: null }] }]).missing, 1)
   assert.equal(learningSummary([lesson], [{ ...exam, minimum: 80 }]).finished, undefined)
@@ -68,13 +71,8 @@ async function checkTraining(base: string, companyId: string, token: string, emp
   form.set('file', new Blob([pdf], { type: 'application/pdf' }), 'material.pdf')
   const upload = await fetch(url + '/materials', { headers, method: 'POST', body: form })
   assert.equal(upload.status, 200, (await upload.text()).slice(0, 200))
-  await write(publish)
-  assert.equal((await mine()).length, 0)
-  await write({ ...assign, employees: [employeeId, randomUUID()] }, 400)
-  await write(assign)
-  await write(assign)
-  const personal = await mine()
-  assert.equal(personal.length, 1)
+  await write(publish, 400)
+  let personal
   const db = usePrisma()
   const examRequest = async (path: string, body: object, expected = 200) => {
     const r = await fetch(url + '/' + path, {
@@ -86,6 +84,22 @@ async function checkTraining(base: string, companyId: string, token: string, emp
     return result
   }
   try {
+    const question = { action: 'question', category: 'Prueba', correct: 0 }
+    const q1 = await examRequest('exams', { ...question, prompt: 'Objetiva', options: ['Verdadero', 'Falso'] })
+    const q2 = await examRequest('exams', { ...question, prompt: 'Desarrollo', options: [] })
+    const config = { action: 'save', nodeId: parentId, title: 'Control', minutes: 10, minimum: 90, tries: 1,
+      items: [{ questionId: q1.questionId, weight: 3 }, { questionId: q2.questionId, weight: 1 }] }
+    await examRequest('exams', config)
+    const list = () => fetch(url + '/exams?courseId=' + draft.id, { headers }).then(r => r.json())
+    const id = (await list()).exams[0].id
+    await examRequest('exams', { action: 'toggle', id })
+  await write(publish)
+  assert.equal((await mine()).length, 0)
+  await write({ ...assign, employees: [employeeId, randomUUID()] }, 400)
+  await write(assign)
+  await write(assign)
+  personal = await mine()
+  assert.equal(personal.length, 1)
     const tracking = () => fetch(url + '/progress?courseId=' + draft.id, { headers }).then(r => r.json())
     assert.equal((await tracking()).enrollments[0].employee.lessonProgress.length, 0)
     await examRequest('progress', { action: 'open', nodeId: parentId }, 404)
@@ -101,16 +115,7 @@ async function checkTraining(base: string, companyId: string, token: string, emp
     assert.equal((await examRequest('progress', { action: 'complete', nodeId })).completedAt, completed.completedAt)
     const mineLesson = (await mine())[0].course.nodes.find((n: { id: string }) => n.id === nodeId)
     assert.equal(mineLesson.progress[0].completedAt, completed.completedAt)
-    const question = { action: 'question', category: 'Prueba', correct: 0 }
-    const q1 = await examRequest('exams', { ...question, prompt: 'Objetiva', options: ['Verdadero', 'Falso'] })
-    const q2 = await examRequest('exams', { ...question, prompt: 'Desarrollo', options: [] })
-    const config = { action: 'save', nodeId: parentId, title: 'Control', minutes: 10, minimum: 90, tries: 1,
-      items: [{ questionId: q1.questionId, weight: 3 }, { questionId: q2.questionId, weight: 1 }] }
-    await examRequest('exams', config)
-    const list = () => fetch(url + '/exams?courseId=' + draft.id, { headers }).then(r => r.json())
-    const id = (await list()).exams[0].id
-    assert.equal((await mine())[0].course.exams.length, 0)
-    await examRequest('exams', { action: 'toggle', id })
+    await examRequest('exams', { action: 'toggle', id }, 400)
     assert.equal((await mine())[0].course.exams[0].id, id)
     const start = { action: 'start', examId: id }
     const first = await examRequest('attempts', start)
@@ -371,10 +376,21 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     await evaluate({ action: 'remove', id }, 400)
     await evaluate({ action: 'answer', id, scores: [5, 5] }, 200, employeeLogin.token)
     const scored = (await reviews()).reviews[0]
-    assert.equal(scored.result.score, 3.8)
-    assert.equal(scored.result.competencies[0].score, 3.8)
-    await evaluate({ action: 'follow', id, version: scored.version, plan: 'Mejorar tiempos', deadline: today, decision: 'Validado' })
+    assert.equal(scored.result.score, 76)
+    assert.equal(scored.result.competencies[0].score, 76)
+    await evaluate({ action: 'follow', id, version: scored.version, plan: 'Mejorar tiempos', deadline: today, decision: 'Validado', continuity: 'CONTINUA' })
     assert.ok((await reviews()).reviews[0].reviewedAt)
+    const upwardPeriod = await evaluate({ ...cycle, title: 'Jefatura' })
+    await evaluate({ ...assignment, periodId: upwardPeriod.id, employees: [existing.employeeId], mode: 'upward' })
+    const upwardReview = (await reviews()).reviews.find((r: { periodId: string }) => r.periodId === upwardPeriod.id)
+    assert.equal(upwardReview.upward[0].employeeId, receipt.employeeId)
+    await evaluate({ action: 'answer', id: upwardReview.id, scores: [4, 5] }, 403)
+    await evaluate({ action: 'answer', id: upwardReview.id, scores: [4, 5] }, 200, employeeLogin.token)
+    await evaluate({ action: 'answer', id: upwardReview.id, scores: [4, 5] }, 409, employeeLogin.token)
+    const complete = (await reviews()).reviews.find((r: { id: string }) => r.id === upwardReview.id)
+    assert.equal(complete.result.score, 85)
+    await evaluate({ action: 'follow', id: complete.id, version: complete.version, continuity: 'NO_CONTINUA' })
+    assert.equal((await reviews()).reviews.find((r: { id: string }) => r.id === complete.id).continuity, 'NO_CONTINUA')
     const nextPeriod = await evaluate({ ...cycle, title: 'Segundo periodo' })
     await evaluate({ ...assignment, periodId: nextPeriod.id })
     const repeated = (await reviews()).reviews.find((r: { periodId: string }) => r.periodId === nextPeriod.id)
@@ -583,6 +599,51 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.deepEqual((await payData()).rows, modified.rows)
     await payAction('CERRADO', '', 400)
     await payAction('CERRADO', 'Revisión autorizada')
+    const labor = base + '/api/labor/' + companyId
+    const laborGet = (query: string, auth = employeeLogin.token) => fetch(labor + '?' + query, { headers: { authorization: 'Bearer ' + auth } })
+    assert.equal((await laborGet('view=gestion')).status, 403)
+    const other = await db.employmentContract.findFirstOrThrow({ where: { employeeId: existing.employeeId } })
+    assert.equal((await laborGet('contract=' + other.id)).status, 404)
+    const oldRole = account.roleId
+    await db.user.update({ where: { id: account.id }, data: { role: { connect: { name: 'admin' } } } })
+    const laborPost = async (action: string, fields: Record<string, string>, auth: string, pdf = false) => {
+      const body = new FormData()
+      for (const [key, value] of Object.entries({ action, contract: contract.id, ...fields })) body.set(key, value)
+      if (pdf) body.set('file', new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }), 'prueba.pdf')
+      const response = await fetch(labor, { method: 'POST', headers: { authorization: 'Bearer ' + auth }, body })
+      assert.ok(response.ok, (await response.text()).slice(0, 250))
+    }
+    try {
+      await laborPost('credit', { credit: '12' }, token)
+      await laborPost('request', { start: '2027-01-10', end: '2027-01-12' }, employeeLogin.token)
+      const snapshot = async () => (await laborGet('contract=' + contract.id + '&month=' + prior.slice(0, 7))).json()
+      const requested = await snapshot()
+      await laborPost('approve', { id: requested.detail.requests.find((r: { status: string }) => r.status === 'PENDIENTE').id }, token)
+      assert.equal((await snapshot()).used, 3)
+      await laborPost('contract', { title: 'Contrato temporal' }, token, true)
+      const document = (await snapshot()).detail.documents[0]
+      await laborPost('sign', { id: document.id, confirm: 'si' }, employeeLogin.token, true)
+      assert.ok((await snapshot()).detail.documents[0].signedAt)
+      await laborPost('payslip', { title: 'Boleta temporal', period: frozen.selected }, token, true)
+      const payslip = (await snapshot()).detail.documents.find((d: { kind: string }) => d.kind === 'BOLETA')
+      const received = await fetch(labor + '/documents/' + payslip.id, { headers: { authorization: 'Bearer ' + employeeLogin.token } })
+      assert.equal(received.status, 200)
+      assert.ok((await received.text()).startsWith('%PDF'))
+      assert.ok((await snapshot()).detail.documents.find((d: { id: string }) => d.id === payslip.id).receivedAt)
+      assert.ok((await snapshot()).detail.punches.length)
+    }
+    finally {
+      const documents = await db.laborDocument.findMany({ where: { contractId: contract.id } })
+      for (const doc of documents) {
+        for (const path of [doc.path, doc.signedPath]) if (path) await unlink(join(uploadsDirectory, path))
+      }
+      await db.laborDocument.deleteMany({ where: { contractId: contract.id } })
+      for (const folder of ['boletas', 'contratos']) await removeEmptyTestDirectory('company', companyId, 'personal', contract.employeeId, folder)
+      await removeEmptyTestDirectory('company', companyId, 'personal', contract.employeeId)
+      await removeEmptyTestDirectory('company', companyId, 'personal')
+      await removeEmptyTestDirectory('company', companyId)
+      await db.user.update({ where: { id: account.id }, data: { roleId: oldRole } })
+    }
     await act('REABRIR', 200, 'Corrección autorizada')
     assert.equal(await payData(), null)
     const pendingPay = await get(base + periods)

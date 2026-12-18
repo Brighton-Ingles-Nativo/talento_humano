@@ -37,7 +37,8 @@ export async function calculateTareo(db: Prisma.TransactionClient, companyId: st
     if (day.label === 'Descanso') row.rest++
     if (day.status === 'Permiso') row.permits++
     if (day.status === 'Descanso médico') row.medical++
-    const leave = day.status === 'Permiso' || day.status === 'Descanso médico'
+    if (day.status === 'Vacaciones') row.vacations = (row.vacations ?? 0) + 1
+    const leave = ['Permiso', 'Descanso médico', 'Vacaciones'].includes(day.status)
     if (metrics.complete && !leave && shift) {
       row.days++
       row.ordinary += metrics.worked - metrics.extra

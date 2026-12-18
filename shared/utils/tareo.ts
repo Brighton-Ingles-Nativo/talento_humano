@@ -17,7 +17,7 @@ export const displayDate = (date: string) => date.split('-').reverse().join('/')
 export type TimesheetRow = {
   id: string, name: string, dni: string, area: string, branch: string, position: string,
   days: number, ordinary: number, extra: number, absent: number, late: number, lateMinutes: number,
-  permits: number, medical: number, holidays: number, rest: number, nonWorking: number,
+  vacations?: number, permits: number, medical: number, holidays: number, rest: number, nonWorking: number,
 }
 export type TimesheetIssue = {
   missing?: string

@@ -11,7 +11,7 @@ export function clockNames(m: Marks) {
 }
 export type ImportRow = Marks & { dni: string, date: string, line: number }
 export const blankMarks = (): Marks => ({ arrival: '', breakStart: '', breakEnd: '', departure: '' })
-export const requestKinds = { PERMISO: 'Permiso', MEDICO: 'Descanso médico', EXTRA: 'Horas extras', JUSTIFICACION: 'Justificación' }
+export const requestKinds = { PERMISO: 'Permiso', MEDICO: 'Descanso médico', EXTRA: 'Horas extras', JUSTIFICACION: 'Justificación', VACACIONES: 'Vacaciones' }
 const minutes = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3))
 export const prettyMinutes = (n: number) => Math.floor(n / 60) + ' h ' + n % 60 + ' min'
 export function elapsed(date: string, now: string) {

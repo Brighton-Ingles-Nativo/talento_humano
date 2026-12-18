@@ -1,14 +1,14 @@
 import type { Prisma } from '../generated/prisma/client'
 import { isoDay, type Planner, type DayOff } from '#shared/utils/schedules'
 
-export async function loadPlanner(db: Prisma.TransactionClient, companyId: string): Promise<Planner> {
+export async function loadPlanner(db: Prisma.TransactionClient, companyId: string, contractId?: string): Promise<Planner> {
   const [shifts, schedules, defaults, daysOff, contracts, areas] = await Promise.all([
     db.workShift.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     db.workSchedule.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     db.scheduleDefault.findMany({ where: { branch: { companyId } }, orderBy: { since: 'desc' } }),
     db.companyDayOff.findMany({ where: { companyId }, orderBy: { date: 'asc' } }),
     db.employmentContract.findMany({
-      where: { employee: { companyId }, branch: { companyId } },
+      where: { id: contractId, employee: { companyId }, branch: { companyId } },
       select: {
         id: true, area: true, position: true, branchId: true, startDate: true, endDate: true,
         branch: { select: { name: true } }, employee: { select: { fullName: true } },

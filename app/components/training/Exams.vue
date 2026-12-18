@@ -105,6 +105,7 @@ function newQuestion() {
       </div>
       <UiFieldError v-if="message && !modal && !confirm">{{ message }}</UiFieldError>
       <template v-if="view === 'list'">
+        <p v-if="!data.exams.some(e => e.enabled && e.required)" class="rounded-md border p-3 text-sm">Falta un examen obligatorio activo para este curso.</p>
         <p class="text-sm text-muted-foreground">Las evaluaciones activas se habilitan al publicar el curso para sus {{ course.enrollments.length }} trabajadores asignados.</p>
         <UiEmpty v-if="!data.exams.length" class="border">
           <ClipboardCheckIcon class="size-8 text-muted-foreground" />

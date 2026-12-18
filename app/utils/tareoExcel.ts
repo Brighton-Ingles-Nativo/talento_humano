@@ -11,10 +11,10 @@ export async function exportTareo(rows: TimesheetRow[], issues: TimesheetIssue[]
     sheet.views = [{ state: 'frozen', ySplit: 2, xSplit: 2 }]
   }
   summary.addRow(['Trabajador', 'DNI', 'Sede', 'Área', 'Cargo', 'Días trabajados', 'Horas ordinarias', 'Extras aprobadas',
-    'Faltas', 'Tardanzas', 'Minutos tarde', 'Permisos', 'Descansos médicos', 'Feriados', 'No laborables', 'Descansos'])
+    'Faltas', 'Tardanzas', 'Minutos tarde', 'Permisos', 'Vacaciones', 'Descansos médicos', 'Feriados', 'No laborables', 'Descansos'])
   for (const r of rows) {
     const line = summary.addRow([r.name, r.dni, r.branch, r.area, r.position, r.days, r.ordinary / 1440, r.extra / 1440,
-      r.absent, r.late, r.lateMinutes, r.permits, r.medical, r.holidays, r.nonWorking, r.rest])
+      r.absent, r.late, r.lateMinutes, r.permits, r.vacations ?? 0, r.medical, r.holidays, r.nonWorking, r.rest])
     for (const col of [7, 8]) line.getCell(col).numFmt = '[h]:mm'
   }
   detail.addRow(['Trabajador', 'Fecha', 'Incidencia', 'Estado'])

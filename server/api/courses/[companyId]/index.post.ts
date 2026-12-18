@@ -37,6 +37,7 @@ export default defineEventHandler(async (event) => {
           courseError('Cambio de estado inválido.')
         }
         if (status === 'PUBLICADO') {
+          if (!await tx.academicExam.count({ where: { courseId: id, enabled: true, required: true } })) courseError('Activa un examen obligatorio en Evaluaciones antes de publicar el curso.')
           if (!c.nodes.some(n => n.kind === 'LECCION')) courseError('Agrega al menos una lección.')
           const empty = c.nodes.find(n => n.kind === 'LECCION' ? !n.content && !n.materials.length : !c.nodes.some(child => child.parentId === n.id))
           if (empty) courseError('Completa el contenido de «' + empty.title + '» antes de publicar.')

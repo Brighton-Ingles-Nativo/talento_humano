@@ -142,6 +142,7 @@ function submit() {
       <UiCard class="gap-2 p-4">
         <strong>Avance · {{ summary.percent }}% · {{ summary.done }}/{{ lessons.length }} lecciones completadas</strong>
         <p v-if="summary.finished">Curso completado el {{ limaTime(summary.finished) }}</p>
+        <p v-if="!course.exams.some(e => e.required)">Examen obligatorio pendiente de publicación.</p>
         <p v-if="summary.missing">Evaluaciones obligatorias por aprobar · {{ summary.missing }}</p>
         <p v-if="summary.average !== null">Promedio · {{ summary.average }}/100</p>
       </UiCard>
