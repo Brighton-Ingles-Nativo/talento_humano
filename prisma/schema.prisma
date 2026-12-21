@@ -70,6 +70,8 @@ model UserSession {
 }
 
 model Company {
+  publications Publication[]
+  activities WellnessActivity[]
   courses       Course[]
   reviewPeriods ReviewPeriod[]
   reviewForms   ReviewForm[]
@@ -269,6 +271,8 @@ model ApplicationEvent {
 }
 
 model Employee {
+  deliveries Delivery[]
+  activities WellnessActivity[]
   enrollments CourseEnrollment[]
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
@@ -293,6 +297,86 @@ model Employee {
   @@unique([companyId, dni])
   @@unique([companyId, userId])
   @@map("employees")
+}
+
+model WellnessActivity {
+  surveys Publication[]
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  title String
+  description String
+  location String
+  date DateTime @db.Date
+  status String
+  budget Int
+  version Int @default(1)
+  entries WellnessEntry[]
+
+  @@index([companyId, date])
+  @@map("wellness_activities")
+}
+
+model Publication {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  activityId String? @db.Uuid
+  activity WellnessActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  kind String
+  title String
+  content String
+  priority String
+  anonymous Boolean
+  questions Json
+  files Json
+  start DateTime @db.Timestamptz(3)
+  end DateTime? @db.Timestamptz(3)
+  recipients Delivery[]
+  responses SurveyResponse[]
+
+  @@index([companyId, kind, start])
+  @@map("publications")
+}
+
+model Delivery {
+  publicationId String @db.Uuid
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  done Boolean @default(false)
+  readAt DateTime? @db.Timestamptz(3)
+
+  @@id([publicationId, employeeId])
+  @@index([employeeId, done])
+  @@map("deliveries")
+}
+
+model SurveyResponse {
+  id String @id @default(uuid()) @db.Uuid
+  publicationId String @db.Uuid
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  employeeId String? @db.Uuid
+  answers String[]
+
+  @@index([publicationId])
+  @@map("survey_responses")
+}
+
+model WellnessEntry {
+  id String @id @default(uuid()) @db.Uuid
+  activityId String @db.Uuid
+  activity WellnessActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  title String
+  date DateTime @db.Date
+  amount Int?
+  path String?
+  filename String?
+
+  @@index([activityId])
+  @@map("wellness_entries")
 }
 
 model Course {

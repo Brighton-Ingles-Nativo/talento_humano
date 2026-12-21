@@ -14,6 +14,10 @@ const { data: pending } = useAsyncData('pending-hires', async () => {
 }, { server: false, watch: [companyId] })
 const { setOpenMobile } = useSidebar()
 const route = useRoute()
+const { data: inbox } = useAsyncData('pending-communications', async () => {
+  if (!companyId.value) return { companyId: '', survey: 0, notice: 0 }
+  return $fetch(`/api/communications/${companyId.value}/pending`, { headers: { authorization: `Bearer ${token.value}` } })
+}, { server: false, watch: [companyId, () => route.path] })
 const canManageUsers = computed(() => hasRole('admin') || hasPermission('admin'))
 const pendingCount = computed(() => pending.value?.companyId === companyId.value ? pending.value?.count : 0)
 watch(() => route.fullPath, () => setOpenMobile(false))
@@ -37,7 +41,7 @@ watch(() => route.fullPath, () => setOpenMobile(false))
           </UiSidebarMenuItem>
         </UiSidebarMenu>
       </UiSidebarGroup>
-      <NavMain :pending-count="pendingCount" />
+      <NavMain :pending-count="pendingCount" :inbox="inbox?.companyId === companyId ? inbox : undefined" />
       <UiSidebarGroup>
         <UiSidebarGroupLabel>Administración</UiSidebarGroupLabel>
         <UiSidebarMenu>

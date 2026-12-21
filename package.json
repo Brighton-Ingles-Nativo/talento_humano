@@ -70,6 +70,7 @@
     "vue-sonner": "2.0.9"
   },
   "devDependencies": {
+    "@nuxt/devtools": "^4.3.0",
     "@nuxt/eslint": "^1.17.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/jsonwebtoken": "9.0.10",

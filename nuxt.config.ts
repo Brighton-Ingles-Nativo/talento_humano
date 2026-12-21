@@ -4,7 +4,13 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-11',
-  devtools: { enabled: true },
+  devtools: {
+    enabled: true,
+
+    timeline: {
+      enabled: true,
+    },
+  },
   modules: ['shadcn-nuxt', '@nuxt/eslint'],
   css: ['vue-sonner/style.css', '~/assets/css/tailwind.css'],
   shadcn: {

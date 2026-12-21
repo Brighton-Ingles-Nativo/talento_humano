@@ -614,6 +614,75 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       assert.ok(response.ok, (await response.text()).slice(0, 250))
     }
     try {
+      const wellness = base + '/api/wellness/' + companyId
+      const activity = async () => (await get(wellness)).activities[0]
+      const changeActivity = async (action: string, fields: Record<string, string>, expected = 200) => {
+        const body = new FormData()
+        for (const [key, value] of Object.entries({ action, date: today, title: 'Prueba', ...fields })) body.set(key, value)
+        if (action === 'evidence') body.set('file', new Blob(['%PDF-1.4\n%%EOF']), 'prueba.pdf')
+        const response = await fetch(wellness, { method: 'POST', headers: { authorization: 'Bearer ' + token }, body })
+        assert.equal(response.status, expected, (await response.text()).slice(0, 180))
+      }
+      await changeActivity('activity', { amount: '150.80', status: 'Programada', location: 'Sede', employeeId: existing.employeeId })
+      const initial = await activity()
+      const target = { id: initial.id, version: '1' }
+      const communications = base + '/api/communications/' + companyId
+      const publish = async (kind: string, start = '') => {
+        const form = new FormData()
+        const fields = {
+          kind, title: 'Encuesta de prueba', content: 'Prueba', employees: receipt.employeeId, start,
+          end: '2099-12-31T23:00', priority: 'Importante', anonymous: 'true', activity: initial.id,
+          questions: JSON.stringify([{ type: 'scale', prompt: 'Satisfacción' }, { type: 'text', prompt: 'Comentario' }]),
+        }
+        for (const [key, value] of Object.entries(fields)) form.set(key, value)
+        if (kind === 'notice' && !start) form.set('files', new Blob(['%PDF-1.4\n%%EOF']), 'prueba.pdf')
+        const res = await fetch(communications, { method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form })
+        const result = await res.json()
+        assert.equal(res.status, 200, result.message)
+        return result.id
+      }
+      const inbox = async (kind: string) => {
+        const res = await fetch(communications + '?kind=' + kind, { headers: { authorization: 'Bearer ' + employeeLogin.token } })
+        return (await res.json()).posts
+      }
+      const surveyId = await publish('survey')
+      const surveyPath = '/api/communications/' + companyId + '/' + surveyId
+      const answer = { action: 'answer', answers: ['Satisfecho', 'Prueba'] }
+      assert.equal((await post(surveyPath, answer, token)).status, 404)
+      assert.equal((await post(surveyPath, answer, employeeLogin.token)).status, 200)
+      assert.equal((await post(surveyPath, answer, employeeLogin.token)).status, 409)
+      const report = (await get(communications + '?kind=survey&view=manage')).posts[0]
+      assert.equal(report.recipients.length, 0)
+      assert.equal(report.responses[0].employeeId, null)
+      assert.equal(report.done, 1)
+      assert.equal((await inbox('survey'))[0].responses.length, 0)
+      await publish('notice', '2099-01-01T12:00')
+      assert.equal((await inbox('notice')).length, 0)
+      const noticeId = await publish('notice')
+      const fileId = (await inbox('notice'))[0].files[0].id
+      const fileResult = await fetch(communications + '/' + noticeId + '?file=' + fileId, { headers: { authorization: 'Bearer ' + employeeLogin.token } })
+      assert.equal(await fileResult.text(), '%PDF-1.4\n%%EOF')
+      assert.equal((await post('/api/communications/' + companyId + '/' + noticeId, { action: 'read' }, employeeLogin.token)).status, 200)
+      assert.equal((await inbox('notice'))[0].done, 1)
+      await unlink(join(uploadsDirectory, 'company', companyId, 'comunicados', noticeId, fileId))
+      await removeEmptyTestDirectory('company', companyId, 'comunicados', noticeId)
+      await removeEmptyTestDirectory('company', companyId, 'comunicados')
+      await changeActivity('expense', { ...target, amount: '30.90' })
+      await changeActivity('expense', { ...target, amount: '30.90' }, 409)
+      const charged = await activity()
+      assert.equal(charged.balance, 11990)
+      await changeActivity('expense', { ...target, entry: charged.entries[0].id, version: '2', amount: '50.80' })
+      assert.equal((await activity()).balance, 10000)
+      await changeActivity('evidence', { ...target, version: '3' })
+      const attachment = (await activity()).entries.find((entry: { filename: string }) => entry.filename)
+      const download = await fetch(wellness + '/' + attachment.id, { headers: { authorization: 'Bearer ' + token } })
+      assert.equal(await download.text(), '%PDF-1.4\n%%EOF')
+      await changeActivity('remove', { ...target, entry: attachment.id, version: '4' })
+      await changeActivity('remove', { ...target, entry: charged.entries[0].id, version: '5' })
+      assert.equal((await activity()).balance, 15080)
+      await changeActivity('delete', { ...target, version: '6' })
+      await removeEmptyTestDirectory('company', companyId, 'bienestar', initial.id)
+      await removeEmptyTestDirectory('company', companyId, 'bienestar')
       await laborPost('credit', { credit: '12' }, token)
       await laborPost('request', { start: '2027-01-10', end: '2027-01-12' }, employeeLogin.token)
       const snapshot = async () => (await laborGet('contract=' + contract.id + '&month=' + prior.slice(0, 7))).json()
@@ -677,6 +746,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
   }
   finally {
     await db.$transaction([
+      db.wellnessActivity.deleteMany({ where: { companyId } }),
       db.reviewPeriod.deleteMany({ where: { companyId } }),
       db.reviewForm.deleteMany({ where: { companyId } }),
       db.employmentContract.deleteMany({ where: { employee: { companyId } } }),

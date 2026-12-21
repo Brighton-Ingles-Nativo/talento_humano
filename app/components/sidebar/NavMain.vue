@@ -3,7 +3,12 @@ import type { Component } from 'vue'
 import { BriefcaseIcon, ChevronRightIcon, ClipboardCheckIcon, ContactIcon, GraduationCapIcon, HeartHandshakeIcon, WalletIcon } from '@lucide/vue'
 import { useSidebar } from '~/components/ui/sidebar'
 
-defineProps<{ pendingCount?: number }>()
+const props = defineProps<{ pendingCount?: number, inbox?: { survey: number, notice: number } }>()
+function unread(url: string) {
+  if (url === '/mis-encuestas') return props.inbox?.survey
+  if (url === '/mis-comunicados') return props.inbox?.notice
+  return 0
+}
 
 interface MenuModule {
   title: string
@@ -45,10 +50,18 @@ const groups: { label: string, modules: MenuModule[] }[] = [
       { title: 'Evaluación de desempeño', icon: ClipboardCheckIcon, items: [
         { title: 'Evaluaciones', url: '/desempeno' },
       ] },
-      { title: 'Bienestar', icon: HeartHandshakeIcon, items: [] },
+      { title: 'Bienestar', icon: HeartHandshakeIcon, items: [{ title: 'Actividades', url: '/bienestar' }] },
+      { title: 'Comunicación interna', icon: ClipboardCheckIcon, items: [
+        { title: 'Encuestas de satisfacción', url: '/comunicacion/encuestas' },
+        { title: 'Comunicados', url: '/comunicacion/comunicados' },
+      ] },
     ],
   },
-  { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [{ title: 'Mi información laboral', url: '/mi-informacion' }] }] },
+  { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [
+    { title: 'Mi información laboral', url: '/mi-informacion' },
+    { title: 'Mis encuestas', url: '/mis-encuestas' },
+    { title: 'Mis comunicados', url: '/mis-comunicados' },
+  ] }] },
 ]
 
 const route = useRoute()
@@ -81,6 +94,7 @@ watch(() => route.path, () => {
               <UiDropdownMenuItem v-if="child.url" as-child>
                 <NuxtLink :to="child.url" class="aria-[current=page]:bg-accent">
                   {{ child.title }}
+                  <UiBadge v-if="unread(child.url)" class="ml-auto">{{ unread(child.url) }}</UiBadge>
                   <UiBadge v-if="child.url === '/seleccion/contrataciones' && pendingCount" class="ml-auto" title="Pendientes de contratación">{{ pendingCount }}</UiBadge>
                 </NuxtLink>
               </UiDropdownMenuItem>
@@ -103,6 +117,7 @@ watch(() => route.path, () => {
                 <UiSidebarMenuSubButton v-if="child.url" as-child :is-active="route.path === child.url">
                   <NuxtLink :to="child.url" @click="setOpenMobile(false)">
                     <span>{{ child.title }}</span>
+                    <UiBadge v-if="unread(child.url)" class="ml-auto">{{ unread(child.url) }}</UiBadge>
                     <UiBadge v-if="child.url === '/seleccion/contrataciones' && pendingCount" class="ml-auto" title="Pendientes de contratación">{{ pendingCount }}</UiBadge>
                   </NuxtLink>
                 </UiSidebarMenuSubButton>
