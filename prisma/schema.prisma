@@ -20,6 +20,12 @@ model Role {
 }
 
 model User {
+  salaryChanges    SalaryChange[]
+  payEvents        PayPeriodEvent[]
+  timesheetEvents  TimesheetEvent[]
+  punches          AttendanceEntry[]
+  requests         AttendanceRequest[] @relation("Requested")
+  decisions        AttendanceRequest[] @relation("Decided")
   id            String        @id @default(uuid()) @db.Uuid
   username      String        @unique @db.VarChar(100)
   email         String        @unique @db.VarChar(254)
@@ -39,6 +45,7 @@ model User {
   approvals     Opening[] @relation("Approver")
 
   applicationEvents ApplicationEvent[]
+  interviews        Interview[]
   employees         Employee[]
   activationHash    String? @unique @map("activation_hash") @db.Char(64)
   activationUntil   DateTime? @map("activation_until") @db.Timestamptz(3)
@@ -63,6 +70,12 @@ model UserSession {
 }
 
 model Company {
+  publications Publication[]
+  activities WellnessActivity[]
+  courses       Course[]
+  reviewPeriods ReviewPeriod[]
+  reviewForms   ReviewForm[]
+  questions     AcademicQuestion[]
   id            String    @id @default(uuid()) @db.Uuid
   ruc           String    @unique @db.VarChar(11)
   legalName     String    @map("legal_name") @db.VarChar(200)
@@ -81,6 +94,11 @@ model Company {
   branches      Branch[]
   candidates    Candidate[]
   employees     Employee[]
+
+  shifts        WorkShift[]
+  schedules     WorkSchedule[]
+  daysOff       CompanyDayOff[]
+  periods       TimesheetPeriod[]
 
   @@map("companies")
 }
@@ -101,12 +119,28 @@ model Branch {
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
+  areas      BranchArea[]
   openings   Opening[]
   contracts  EmploymentContract[]
+  defaults   ScheduleDefault[]
 
   @@unique([companyId, code])
   @@index([companyId, active])
   @@map("branches")
+}
+
+model BranchArea {
+  courses Course[]
+  id        String   @id @default(uuid()) @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  name      String   @db.VarChar(120)
+  openings  Opening[]
+  contracts EmploymentContract[]
+  defaults  ScheduleDefault[]
+
+  @@unique([branchId, name])
+  @@map("branch_areas")
 }
 
 enum OpeningStatus {
@@ -117,6 +151,7 @@ enum OpeningStatus {
 }
 
 model Opening {
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
   id           String        @id @default(uuid()) @db.Uuid
   branchId     String        @map("branch_id") @db.Uuid
   branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -170,15 +205,56 @@ model Application {
   fullName    String            @map("full_name") @db.VarChar(180)
   phone       String            @db.VarChar(25)
   resumePath  String            @map("resume_path")
+  talentAuthorizedAt DateTime?  @map("talent_authorized_at") @db.Timestamptz(3)
   source      String            @db.VarChar(30)
   status      ApplicationStatus @default(RECIBIDA)
   createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   history     ApplicationEvent[]
+  interviews  Interview[]
   contract    EmploymentContract?
 
   @@unique([openingId, candidateId])
   @@index([candidateId])
   @@map("applications")
+}
+
+enum InterviewMode {
+  PRESENCIAL
+  VIRTUAL
+  TELEFONICA
+}
+
+enum InterviewStatus {
+  PROGRAMADA
+  REALIZADA
+  CANCELADA
+}
+
+enum InterviewResult {
+  FAVORABLE
+  NO_FAVORABLE
+  NO_ASISTIO
+}
+
+model Interview {
+  id            String           @id @default(uuid()) @db.Uuid
+  applicationId String           @map("application_id") @db.Uuid
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewerId String           @map("interviewer_id") @db.Uuid
+  interviewer   User             @relation(fields: [interviewerId], references: [id], onDelete: Restrict)
+  scheduledAt   DateTime         @map("scheduled_at") @db.Timestamptz(3)
+  mode          InterviewMode
+  location      String           @db.VarChar(500)
+  notes         String           @db.VarChar(1000)
+  status        InterviewStatus  @default(PROGRAMADA)
+  result        InterviewResult?
+  feedback      String?          @db.VarChar(1000)
+  version       Int              @default(1)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([applicationId, scheduledAt])
+  @@map("interviews")
 }
 
 model ApplicationEvent {
@@ -196,6 +272,9 @@ model ApplicationEvent {
 }
 
 model Employee {
+  deliveries Delivery[]
+  activities WellnessActivity[]
+  enrollments CourseEnrollment[]
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @map("company_id") @db.Uuid
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
@@ -209,13 +288,256 @@ model Employee {
   address   String   @db.VarChar(250)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   contracts EmploymentContract[]
+  examAttempts ExamAttempt[]
+  lessonProgress LessonProgress[]
+  supervisedContracts EmploymentContract[] @relation("DirectSupervisor")
+  reviews WorkerReview[] @relation("ReviewSubject")
+  assignedReviews WorkerReview[] @relation("ReviewSupervisor")
+  upwardAnswers UpwardAnswer[]
 
   @@unique([companyId, dni])
   @@unique([companyId, userId])
   @@map("employees")
 }
 
+model WellnessActivity {
+  surveys Publication[]
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  title String
+  description String
+  location String
+  date DateTime @db.Date
+  status String
+  budget Int
+  version Int @default(1)
+  entries WellnessEntry[]
+
+  @@index([companyId, date])
+  @@map("wellness_activities")
+}
+
+model Publication {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  activityId String? @db.Uuid
+  activity WellnessActivity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  kind String
+  title String
+  content String
+  priority String
+  anonymous Boolean
+  questions Json
+  files Json
+  start DateTime @db.Timestamptz(3)
+  end DateTime? @db.Timestamptz(3)
+  recipients Delivery[]
+  responses SurveyResponse[]
+
+  @@index([companyId, kind, start])
+  @@map("publications")
+}
+
+model Delivery {
+  publicationId String @db.Uuid
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  done Boolean @default(false)
+  readAt DateTime? @db.Timestamptz(3)
+
+  @@id([publicationId, employeeId])
+  @@index([employeeId, done])
+  @@map("deliveries")
+}
+
+model SurveyResponse {
+  id String @id @default(uuid()) @db.Uuid
+  publicationId String @db.Uuid
+  publication Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  employeeId String? @db.Uuid
+  answers String[]
+
+  @@index([publicationId])
+  @@map("survey_responses")
+}
+
+model WellnessEntry {
+  id String @id @default(uuid()) @db.Uuid
+  activityId String @db.Uuid
+  activity WellnessActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  title String
+  date DateTime @db.Date
+  amount Int?
+  path String?
+  filename String?
+
+  @@index([activityId])
+  @@map("wellness_entries")
+}
+
+model Course {
+  areas BranchArea[]
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title       String   @db.VarChar(180)
+  category    String   @db.VarChar(80)
+  description String   @db.Text
+  status      String   @default("BORRADOR") @db.VarChar(16)
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+  nodes       CourseNode[]
+  exams       AcademicExam[]
+  enrollments CourseEnrollment[]
+
+  @@unique([companyId, title])
+  @@map("courses")
+}
+
+model CourseNode {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @db.Uuid
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  parentId  String?  @db.Uuid
+  parent    CourseNode? @relation("Outline", fields: [parentId], references: [id], onDelete: Cascade)
+  children  CourseNode[] @relation("Outline")
+  kind      String   @db.VarChar(12)
+  title     String   @db.VarChar(180)
+  content   String   @db.Text
+  position  Int
+  materials CourseMaterial[]
+  exams     AcademicExam[]
+  progress  LessonProgress[]
+
+  @@index([courseId, parentId, position])
+  @@map("course_nodes")
+}
+
+model LessonProgress {
+  nodeId      String @db.Uuid
+  node        CourseNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  employeeId  String @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  startedAt   DateTime @db.Timestamptz(3)
+  lastAt      DateTime @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  activeMs    Int @default(0)
+  visits      Int @default(1)
+
+  @@id([nodeId, employeeId])
+  @@index([employeeId, lastAt])
+  @@map("lesson_progress")
+}
+
+model AcademicQuestion {
+  id        String  @id @default(uuid()) @db.Uuid
+  companyId String  @db.Uuid
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category  String  @db.VarChar(80)
+  prompt    String
+  options   String[]
+  correct   Int?
+  items     ExamItem[]
+
+  @@index([companyId, category])
+  @@map("academic_questions")
+}
+
+model AcademicExam {
+  id       String @id @default(uuid()) @db.Uuid
+  courseId String @db.Uuid
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  nodeId   String? @db.Uuid
+  node     CourseNode? @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+  title    String @db.VarChar(180)
+  minutes  Int
+  tries    Int
+  minimum  Int
+  enabled  Boolean @default(false)
+  required Boolean @default(true)
+  items    ExamItem[]
+  attempts ExamAttempt[]
+
+  @@unique([courseId, title])
+  @@map("academic_exams")
+}
+
+model ExamItem {
+  examId     String @db.Uuid
+  exam       AcademicExam @relation(fields: [examId], references: [id], onDelete: Cascade)
+  questionId String @db.Uuid
+  question   AcademicQuestion @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  position   Int
+  weight     Int
+
+  @@id([examId, questionId])
+  @@map("exam_items")
+}
+
+model ExamAttempt {
+  id          String @id @default(uuid()) @db.Uuid
+  examId      String @db.Uuid
+  exam        AcademicExam @relation(fields: [examId], references: [id], onDelete: Restrict)
+  employeeId  String @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  number      Int
+  startedAt   DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime @db.Timestamptz(3)
+  submittedAt DateTime? @db.Timestamptz(3)
+  answers     String[] @default([])
+  marks       Int[] @default([])
+  score       Float?
+  gradedAt    DateTime? @db.Timestamptz(3)
+  lastAt      DateTime? @db.Timestamptz(3)
+  activeMs    Int @default(0)
+  retake      Boolean @default(false)
+
+  @@unique([examId, employeeId, number])
+  @@map("exam_attempts")
+}
+
+model CourseMaterial {
+  id        String   @id @db.Uuid
+  nodeId    String   @db.Uuid
+  node      CourseNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(240)
+  path      String   @db.Text
+  size      Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([nodeId])
+  @@map("course_materials")
+}
+
+model CourseEnrollment {
+  automatic Boolean @default(false)
+  courseId   String   @db.Uuid
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  employeeId String   @db.Uuid
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([courseId, employeeId])
+  @@index([employeeId])
+  @@map("course_enrollments")
+}
+
 model EmploymentContract {
+  vacationCredit Int @default(0)
+  documents LaborDocument[]
+  supervisorId String? @db.Uuid
+  supervisor Employee? @relation("DirectSupervisor", fields: [supervisorId], references: [id], onDelete: SetNull)
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
+  salaryChanges SalaryChange[]
+  punches       AttendanceEntry[]
+  requests      AttendanceRequest[]
+  assignments   ScheduleAssignment[]
+  exceptions    ShiftException[]
   id            String      @id @default(uuid()) @db.Uuid
   employeeId    String      @map("employee_id") @db.Uuid
   employee      Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
@@ -234,4 +556,284 @@ model EmploymentContract {
   @@index([employeeId])
   @@index([branchId])
   @@map("employment_contracts")
+}
+
+model ReviewPeriod {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title String @db.VarChar(150)
+  start DateTime @db.Date
+  end DateTime @db.Date
+  reviews WorkerReview[]
+
+  @@unique([companyId, title])
+  @@map("review_periods")
+}
+
+model ReviewForm {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title String @db.VarChar(150)
+  questions Json
+  reviews WorkerReview[]
+
+  @@unique([companyId, title])
+  @@map("review_forms")
+}
+
+model WorkerReview {
+  upward UpwardAnswer[]
+  continuity String?
+  id String @id @default(uuid()) @db.Uuid
+  periodId String @db.Uuid
+  period ReviewPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  formId String @db.Uuid
+  form ReviewForm @relation(fields: [formId], references: [id], onDelete: Restrict)
+  employeeId String @db.Uuid
+  employee Employee @relation("ReviewSubject", fields: [employeeId], references: [id], onDelete: Restrict)
+  supervisorId String? @db.Uuid
+  supervisor Employee? @relation("ReviewSupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  branch String
+  area String
+  position String
+  selfWeight Int
+  objective String
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+  selfScores Int[] @default([])
+  selfComment String @default("")
+  selfAt DateTime? @db.Timestamptz(3)
+  managerScores Int[] @default([])
+  managerComment String @default("")
+  managerAt DateTime? @db.Timestamptz(3)
+  feedback String @default("")
+  plan String @default("")
+  deadline DateTime? @db.Date
+  resolved Boolean @default(false)
+  decision String @default("")
+  reviewedAt DateTime? @db.Timestamptz(3)
+  reviewedBy String?
+  version Int @default(1)
+
+  @@unique([periodId, employeeId])
+  @@index([employeeId])
+  @@index([supervisorId])
+  @@map("worker_reviews")
+}
+
+model UpwardAnswer {
+  reviewId String @db.Uuid
+  review WorkerReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  employeeId String @db.Uuid
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  scores Int[] @default([])
+  comment String @default("")
+  sentAt DateTime? @db.Timestamptz(3)
+
+  @@id([reviewId, employeeId])
+  @@map("upward_answers")
+}
+
+model LaborDocument {
+  id String @id @default(uuid()) @db.Uuid
+  contractId String @db.Uuid
+  contract EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind String
+  title String
+  path String
+  digest String
+  signedPath String?
+  signedDigest String?
+  signedAt DateTime? @db.Timestamptz(3)
+  signedBy String?
+  receivedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  periodId String? @db.Uuid
+  period TimesheetPeriod? @relation(fields: [periodId], references: [id], onDelete: Restrict)
+
+  @@unique([contractId, periodId])
+  @@map("labor_documents")
+}
+
+model TimesheetPeriod {
+  documents LaborDocument[]
+  payEvents   PayPeriodEvent[]
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  start       DateTime @db.Date
+  end         DateTime @db.Date
+  frequency   String   @db.VarChar(15)
+  status      String   @default("ABIERTO") @db.VarChar(15)
+  version     Int      @default(1)
+  fingerprint String?
+  snapshot    Json?
+  events      TimesheetEvent[]
+
+  @@unique([companyId, start])
+  @@map("timesheet_periods")
+}
+
+model SalaryChange {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  effective  DateTime @db.Date
+  amount     Decimal  @db.Decimal(12, 2)
+  reason     String   @db.VarChar(500)
+  authorId   String   @db.Uuid
+  author     User     @relation(fields: [authorId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([contractId, effective])
+  @@map("salary_changes")
+}
+
+model PayPeriodEvent {
+  periodId    String @db.Uuid
+  period      TimesheetPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  version     Int
+  status      String @db.VarChar(16)
+  reason      String @db.VarChar(500)
+  authorId    String @db.Uuid
+  author      User @relation(fields: [authorId], references: [id])
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  fingerprint String
+  snapshot    Json?
+
+  @@id([periodId, version])
+  @@map("pay_period_events")
+}
+
+model TimesheetEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  periodId  String   @db.Uuid
+  period    TimesheetPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  authorId  String   @db.Uuid
+  author    User     @relation(fields: [authorId], references: [id])
+  action    String   @db.VarChar(20)
+  reason    String   @db.Text
+  reviewKey String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([periodId, createdAt])
+  @@map("timesheet_events")
+}
+
+model AttendanceEntry {
+  id         String   @id @default(uuid()) @db.Uuid
+  contractId String   @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  date       DateTime @db.Date
+  version    Int
+  arrival    String   @db.VarChar(5)
+  breakStart String   @db.VarChar(5)
+  breakEnd   String   @db.VarChar(5)
+  departure  String   @db.VarChar(5)
+  source     String   @db.VarChar(12)
+  reason     String   @db.VarChar(500)
+  authorId   String   @db.Uuid
+  author     User     @relation(fields: [authorId], references: [id])
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([contractId, date, version])
+  @@map("attendance_entries")
+}
+
+model AttendanceRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  contractId String    @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  start      DateTime  @db.Date
+  end        DateTime  @db.Date
+  kind       String    @db.VarChar(20)
+  reason     String    @db.VarChar(500)
+  minutes    Int       @default(0)
+  version    Int       @default(0)
+  path       String?
+  status     String    @default("PENDIENTE") @db.VarChar(12)
+  authorId   String    @db.Uuid
+  author     User      @relation("Requested", fields: [authorId], references: [id])
+  reviewerId String?   @db.Uuid
+  reviewer   User?     @relation("Decided", fields: [reviewerId], references: [id])
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  reviewedAt DateTime? @db.Timestamptz(3)
+
+  @@index([contractId, start, end])
+  @@map("attendance_requests")
+}
+
+model CompanyDayOff {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  date      DateTime @db.Date
+  name      String   @db.VarChar(80)
+  kind      String   @db.VarChar(20)
+
+  @@unique([companyId, date])
+  @@map("company_days_off")
+}
+
+model WorkShift {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId    String           @db.Uuid
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name         String           @db.VarChar(80)
+  start        String           @db.Char(5)
+  end          String           @db.Char(5)
+  breakMinutes Int
+  exceptions   ShiftException[]
+
+  @@unique([companyId, name])
+  @@map("work_shifts")
+}
+
+model WorkSchedule {
+  id            String      @id @default(uuid()) @db.Uuid
+  companyId   String               @db.Uuid
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String               @db.VarChar(80)
+  days        String[]
+  assignments ScheduleAssignment[]
+  defaults    ScheduleDefault[]
+
+  @@unique([companyId, name])
+  @@map("work_schedules")
+}
+
+model ScheduleDefault {
+  branchArea BranchArea @relation(fields: [branchId, area], references: [branchId, name], onUpdate: Cascade, onDelete: Restrict)
+  branchId   String        @db.Uuid
+  branch     Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  area          String      @db.VarChar(120)
+  since      DateTime      @db.Date
+  scheduleId String?       @db.Uuid
+  schedule   WorkSchedule? @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@id([branchId, area, since])
+  @@map("schedule_defaults")
+}
+
+model ScheduleAssignment {
+  contractId String             @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  since      DateTime           @db.Date
+  scheduleId String?            @db.Uuid
+  schedule   WorkSchedule?      @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+
+  @@id([contractId, since])
+  @@map("schedule_assignments")
+}
+
+model ShiftException {
+  contractId String             @db.Uuid
+  contract   EmploymentContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  date       DateTime           @db.Date
+  shiftId    String?            @db.Uuid
+  shift      WorkShift?         @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
+  @@id([contractId, date])
+  @@map("shift_exceptions")
 }

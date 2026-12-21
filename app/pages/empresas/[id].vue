@@ -37,16 +37,20 @@ async function branchesChanged() {
           <div class="flex flex-wrap items-center gap-3"><p class="text-sm text-muted-foreground tabular-nums">RUC {{ data.company.ruc }}</p><UiBadge :variant="data.company.active ? 'secondary' : 'outline'">{{ data.company.active ? 'Activa' : 'Inactiva' }}</UiBadge></div>
         </div>
       </header>
-      <UiTabs default-value="general" class="space-y-6">
-        <UiTabsList aria-label="Información de la empresa">
+      <UiTabs :default-value="route.query.tab === 'areas' ? 'areas' : 'general'" class="space-y-6">
+        <UiTabsList class="h-auto max-w-full flex-wrap" aria-label="Información de la empresa">
           <UiTabsTrigger value="general">Datos generales</UiTabsTrigger>
           <UiTabsTrigger value="branches">Sedes <span class="ml-1 text-muted-foreground">({{ data.branches.length }})</span></UiTabsTrigger>
+          <UiTabsTrigger value="areas">Áreas</UiTabsTrigger>
         </UiTabsList>
         <UiTabsContent value="general" class="space-y-8">
           <OrganizationCompanyForm :key="data.company.id" :company="data.company" @saved="updated" @cancel="navigateTo('/empresas')" />
           <OrganizationCompanyLogo :company="data.company" @updated="updated" />
         </UiTabsContent>
         <UiTabsContent value="branches"><OrganizationBranchList :company-id="data.company.id" :branches="data.branches" @changed="branchesChanged" /></UiTabsContent>
+        <UiTabsContent value="areas">
+          <OrganizationAreaList :company-id="id" :branches="data.branches" @changed="refresh()" />
+        </UiTabsContent>
       </UiTabs>
     </template>
   </div>

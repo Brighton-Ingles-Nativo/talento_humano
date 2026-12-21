@@ -89,6 +89,23 @@ flowchart TD
 
 Se debe determinar cómo se realizan actualmente las marcaciones: relojes biométricos, tarjetas, registros manuales o software externo. Como alternativas sujetas a validación, se pueden contemplar marcaciones móviles, QR, geolocalización y operación sin conexión. Las marcaciones originales deben conservarse; las correcciones deben contar con justificación, responsable y auditoría.
 
+##### Edición de turnos y horarios con fecha de vigencia (pendiente de desarrollo)
+
+Actualmente, para modificar un turno u horario en uso, RR. HH. debe duplicarlo y actualizar las asignaciones. Se permitirá editarlo directamente e indicar desde qué fecha se aplicará el cambio.
+
+- Al editar un turno, actualizar desde la fecha elegida las jornadas que utilicen ese turno en los horarios asignados.
+- Al editar un horario, aplicar los cambios de días laborables, turnos, descansos y rotaciones a quienes lo tengan asignado individualmente o lo hereden por sede y área.
+- Reflejar los cambios automáticamente en Programación, respetando la vigencia de cada contrato, las excepciones por día y las reasignaciones posteriores.
+- Conservar las versiones anteriores para que la consulta de cualquier fecha previa muestre la programación que regía ese día.
+
+##### Claridad de las incidencias que impiden el cierre del tareo (pendiente de evaluación con RR. HH.)
+
+En una jornada con entrada registrada y sin salida, el aviso «Marcación incompleta» y la acción «Ver asistencia» dificultaron identificar qué dato faltaba. La ficha de la incidencia ya identifica la marcación pendiente y permite abrir el formulario de corrección.
+
+Validar con RR. HH. si conviene mostrar también en el resumen del tareo qué impide el cierre, a qué trabajador y fecha corresponde cada incidencia y qué acción permite resolverla. Por ejemplo, «Falta registrar la salida» junto a «Registrar salida». La hora de salida programada sirve de referencia y debe distinguirse de la hora real confirmada.
+
+Comprobar si, después de guardar la corrección, resulta claro qué pendientes quedan o si ya se puede validar el periodo.
+
 ### 2.2. Selección de personal (ATS)
 
 **Objetivo:** centralizar las convocatorias, postulaciones y etapas de contratación, incluyendo la página web corporativa.
@@ -121,6 +138,32 @@ flowchart TD
 ```
 
 Computrabajo y Bumeran pueden continuar como fuentes de captación. Las integraciones automáticas quedan condicionadas a las interfaces y autorizaciones disponibles; alternativamente puede contemplarse importación manual.
+
+#### Evaluaciones de postulantes (pendiente de desarrollo)
+
+Postulaciones ya incluye la etapa **Evaluación**. Queda pendiente gestionar las pruebas desde la ficha del postulante.
+
+- Permitir varias evaluaciones por postulación y conservar su historial. Cada prueba podrá ser técnica, psicológica, práctica o de otro tipo según el puesto.
+- Asignar al responsable entre los usuarios existentes. Si la prueba requiere una cita, reutilizar la agenda de Entrevistas para registrar fecha, hora e instrucciones.
+- Al registrar la evaluación, cambiar automáticamente la etapa de la postulación a **Evaluación**.
+- Al finalizar la prueba, registrar el resultado, el puntaje opcional y las observaciones del evaluador. Permitir adjuntar el informe.
+- RR. HH. decidirá si selecciona o descarta al postulante. La calificación por sí sola no cambiará esa decisión.
+
+#### Comunicaciones con postulantes (pendiente de desarrollo)
+
+Enviar correos automáticos a la dirección registrada en la postulación, sin exigir una cuenta al candidato. Cada envío se activará al guardar la acción correspondiente.
+
+| Acción | Contenido del correo |
+|---|---|
+| Registrar la postulación | Confirmación de recepción y puesto al que postuló. |
+| Programar una entrevista | Fecha, hora, modalidad y dirección, enlace o teléfono según corresponda. |
+| Reprogramar una entrevista | Datos actualizados de la cita. |
+| Cancelar una entrevista | Aviso de cancelación con la fecha y hora de la cita cancelada. |
+| Programar una evaluación | Fecha, hora e instrucciones para la prueba. |
+| Marcar la postulación como seleccionada | Confirmación de selección y siguientes pasos. |
+| Marcar la postulación como no seleccionada | Comunicación de la decisión y agradecimiento por participar. |
+
+Mostrar el historial de envíos y la opción de reenviar cada correo en la misma ficha de Postulaciones. Los correos de selección o descarte se enviarán cuando RR. HH. registre su decisión.
 
 ### 2.3. Capacitación (LMS)
 

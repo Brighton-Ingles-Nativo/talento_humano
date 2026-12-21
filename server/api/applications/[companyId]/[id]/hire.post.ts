@@ -4,6 +4,7 @@ import { buscarUbigeoInei } from '../../../../utils/ubigeo-inei'
 import { hashPassword, hashToken } from '../../../../utils/auth'
 import { openingContext } from '../../../../utils/openings'
 import { organizationId } from '../../../../utils/company'
+import { checkPeriod } from '../../../../utils/period-lock'
 import { applicationScope } from '../../../../utils/applications'
 
 function conflict(message: string): never {
@@ -29,6 +30,7 @@ export default defineEventHandler(async (event) => {
         },
       })
       if (!application) conflict('Solo puedes contratar desde una postulación seleccionada.')
+      await checkPeriod(tx, companyId, new Date(fields.startDate), fields.endDate ? new Date(fields.endDate) : null)
       const { opening, candidate: { email }, phone } = application
       const fullName = fields.fullName ?? application.fullName
       if (opening.title !== body.position || opening.area !== body.area || opening.branchId !== body.branchId) {
@@ -73,6 +75,14 @@ export default defineEventHandler(async (event) => {
           } },
         },
         select: { id: true },
+      })
+      const courses = await tx.course.findMany({
+        where: { companyId, status: 'PUBLICADO', areas: { some: { branchId: opening.branchId, name: opening.area } } },
+        select: { id: true },
+      })
+      await tx.courseEnrollment.createMany({
+        data: courses.map(course => ({ courseId: course.id, employeeId: employee.id, automatic: true })),
+        skipDuplicates: true,
       })
       await tx.application.update({
         where: { id, status: 'SELECCIONADA' },

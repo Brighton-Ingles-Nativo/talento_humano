@@ -23,7 +23,7 @@ const delegatedProps = reactiveOmit(props, 'class', 'variant')
     :data-variant="variant"
     v-bind="delegatedProps"
     :class="cn(tabsListVariants({ variant }), props.class)"
-  >
+   >
     <slot />
   </TabsList>
 </template>

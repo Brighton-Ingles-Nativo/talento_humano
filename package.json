@@ -52,9 +52,11 @@
     "cn": "^0.5.2",
     "dotenv": "^18.0.10",
     "engine.io": "^6.6.13",
+    "exceljs": "4.4.0",
     "h3": "^1.15.11",
     "jsonwebtoken": "9.0.3",
     "nuxt": "^4.7.1",
+    "pdfjs-dist": "6.5.438",
     "pg": "^8.23.1",
     "reka-ui": "^2.12.0",
     "shadcn-vue": "^2.9.0",
@@ -68,6 +70,7 @@
     "vue-sonner": "2.0.9"
   },
   "devDependencies": {
+    "@nuxt/devtools": "^4.3.0",
     "@nuxt/eslint": "^1.17.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/jsonwebtoken": "9.0.10",
