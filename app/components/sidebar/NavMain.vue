@@ -46,6 +46,8 @@ const groups: { label: string, modules: MenuModule[] }[] = [
       },
       { title: 'Capacitación', icon: GraduationCapIcon, items: [
         { title: 'Catálogo de cursos', url: '/capacitacion/cursos' },
+        { title: 'Evaluaciones', url: '/capacitacion/evaluaciones' },
+        { title: 'Seguimiento', url: '/capacitacion/seguimiento' },
       ] },
       { title: 'Evaluación de desempeño', icon: ClipboardCheckIcon, items: [
         { title: 'Evaluaciones', url: '/desempeno' },
@@ -59,6 +61,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
   },
   { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [
     { title: 'Mi información laboral', url: '/mi-informacion' },
+    { title: 'Mis cursos', url: '/mis-cursos' },
     { title: 'Mis encuestas', url: '/mis-encuestas' },
     { title: 'Mis comunicados', url: '/mis-comunicados' },
   ] }] },

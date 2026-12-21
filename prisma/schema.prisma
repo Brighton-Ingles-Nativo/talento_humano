@@ -130,6 +130,7 @@ model Branch {
 }
 
 model BranchArea {
+  courses Course[]
   id        String   @id @default(uuid()) @db.Uuid
   branchId  String   @map("branch_id") @db.Uuid
   branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -380,6 +381,7 @@ model WellnessEntry {
 }
 
 model Course {
+  areas BranchArea[]
   id          String   @id @default(uuid()) @db.Uuid
   companyId   String   @db.Uuid
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -513,6 +515,7 @@ model CourseMaterial {
 }
 
 model CourseEnrollment {
+  automatic Boolean @default(false)
   courseId   String   @db.Uuid
   course     Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   employeeId String   @db.Uuid

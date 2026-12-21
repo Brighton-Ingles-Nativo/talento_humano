@@ -76,6 +76,14 @@ export default defineEventHandler(async (event) => {
         },
         select: { id: true },
       })
+      const courses = await tx.course.findMany({
+        where: { companyId, status: 'PUBLICADO', areas: { some: { branchId: opening.branchId, name: opening.area } } },
+        select: { id: true },
+      })
+      await tx.courseEnrollment.createMany({
+        data: courses.map(course => ({ courseId: course.id, employeeId: employee.id, automatic: true })),
+        skipDuplicates: true,
+      })
       await tx.application.update({
         where: { id, status: 'SELECCIONADA' },
         data: {

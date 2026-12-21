@@ -117,7 +117,7 @@ async function download() {
     </div>
     <p v-if="error" role="alert">No se pudo cargar el seguimiento. Vuelve a actualizar.</p>
     <UiSkeleton v-else-if="!data" class="h-32" />
-    <UiEmpty v-else-if="!rows.length" class="border"><UiEmptyTitle>Sin trabajadores asignados</UiEmptyTitle><UiEmptyDescription>Agrega trabajadores en Asignaciones para iniciar el seguimiento.</UiEmptyDescription></UiEmpty>
+    <UiEmpty v-else-if="!rows.length" class="border"><UiEmptyTitle>Sin trabajadores asignados</UiEmptyTitle><UiEmptyDescription><NuxtLink class="underline" :to="{ path: '/capacitacion/cursos', query: { curso: courseId, vista: 'usuarios' } }">Ver usuarios del curso</NuxtLink></UiEmptyDescription></UiEmpty>
     <template v-else>
       <div class="flex flex-wrap gap-2">
         <UiButton v-for="s in states" :key="s" size="sm" :variant="filter === s ? 'default' : 'outline'" :aria-pressed="filter === s" @click="filter = s">
@@ -167,7 +167,7 @@ async function download() {
             <div class="col-span-2"><dt>Último contenido</dt><dd>{{ current.last?.name ?? 'Sin actividad' }}</dd></div>
           </dl>
           <div v-if="!current.finished" class="rounded-lg border p-3">
-            <strong>Pendiente para finalizar</strong><p v-if="!current.required.length">RRHH debe activar un examen obligatorio.</p>
+            <strong>Pendiente para finalizar</strong>
             <p v-if="current.done < lessons.length">Lecciones por completar · {{ lessons.length - current.done }}</p>
             <p v-for="e in current.pending" :key="e.id">{{ e.title }} · {{ e.attempts[0] ? attemptState(e.attempts[0], e.minimum) : 'Sin iniciar' }}</p>
           </div>
@@ -183,7 +183,7 @@ async function download() {
             </div>
           </section>
           <section class="space-y-3">
-            <h4 class="font-semibold">Evaluaciones obligatorias aprobadas · {{ current.required.length - current.pending.length }}/{{ current.required.length }}</h4>
+            <h4 v-if="current.required.length" class="font-semibold">Evaluaciones obligatorias aprobadas · {{ current.required.length - current.pending.length }}/{{ current.required.length }}</h4>
             <p v-if="!current.exams.length">Sin evaluaciones configuradas.</p>
             <UiCard v-for="e in current.exams" :key="e.id" class="gap-2 p-3">
               <strong>{{ e.title }} · {{ !e.enabled ? 'Inactiva' : e.required ? 'Obligatoria' : 'Opcional' }}</strong>

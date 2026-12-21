@@ -1,5 +1,6 @@
 import { unlink } from 'node:fs/promises'
-import { childKinds } from '#shared/utils/courses'
+import { examId as validId } from '../../../utils/academic'
+import { childKinds, courseStates } from '#shared/utils/courses'
 import { courseContext, courseText, courseError, courseConflict, materialPath } from '../../../utils/courses'
 
 export default defineEventHandler(async (event) => {
@@ -13,17 +14,26 @@ export default defineEventHandler(async (event) => {
   let removed = ''
   try {
     const db = usePrisma()
-    if (action === 'create') return await db.course.create({ data: { companyId, ...fields() }, select: { id: true } })
-    if (typeof input?.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.id) || !Number.isInteger(input.version)) courseError('Curso inválido.')
+    if (action !== 'create' && (typeof input?.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.id) || !Number.isInteger(input.version))) courseError('Curso inválido.')
     const result = await db.$transaction(async (tx) => {
+      const idsInput = input.areaIds ?? (input.areaId === undefined ? undefined : input.areaId === null ? [] : [input.areaId])
+      if (idsInput !== undefined && !Array.isArray(idsInput)) courseError('Selecciona áreas válidas.')
+      const areaIds = idsInput === undefined ? undefined : [...new Set<string>(idsInput.map(validId))]
+      if (areaIds?.length && await tx.branchArea.count({
+        where: { id: { in: areaIds }, branch: { companyId, active: true } },
+      }) !== areaIds.length) courseError('Selecciona áreas de sedes activas de esta empresa.')
+      const areas = areaIds?.map(id => ({ id }))
+      if (action === 'create') return tx.course.create({ data: { companyId, areas: { connect: areas }, ...fields() }, select: { id: true } })
       const c = await tx.course.findFirst({
         where: { id: input.id, companyId }, include: {
+          areas: { select: { id: true } },
           nodes: { include: { materials: true }, orderBy: { position: 'asc' } }, _count: { select: { enrollments: true } },
         },
       })
       if (!c) courseError('Curso no disponible.', 404)
       if (c.version !== input.version) courseError('Actualiza el curso antes de continuar.', 409)
       const id = c.id
+      const currentAreas = c.areas.map(a => a.id)
       const draft = c.status === 'BORRADOR'
       if (action === 'delete') {
         if (await tx.academicExam.count({ where: { courseId: id } })) courseError('El curso tiene evaluaciones vinculadas.', 409)
@@ -33,14 +43,25 @@ export default defineEventHandler(async (event) => {
       await tx.course.update({ where: { id, version: c.version }, data: { version: { increment: 1 } } })
       if (action === 'status') {
         const status = input.status
-        if (!(draft ? ['PUBLICADO', 'ARCHIVADO'] : c.status === 'PUBLICADO' ? ['BORRADOR', 'ARCHIVADO'] : ['BORRADOR']).includes(status)) {
+        if (typeof status !== 'string' || !Object.hasOwn(courseStates, status) || status === c.status) {
           courseError('Cambio de estado inválido.')
         }
         if (status === 'PUBLICADO') {
-          if (!await tx.academicExam.count({ where: { courseId: id, enabled: true, required: true } })) courseError('Activa un examen obligatorio en Evaluaciones antes de publicar el curso.')
           if (!c.nodes.some(n => n.kind === 'LECCION')) courseError('Agrega al menos una lección.')
           const empty = c.nodes.find(n => n.kind === 'LECCION' ? !n.content && !n.materials.length : !c.nodes.some(child => child.parentId === n.id))
           if (empty) courseError('Completa el contenido de «' + empty.title + '» antes de publicar.')
+          if (currentAreas.length) {
+            const members = await tx.employee.findMany({
+              where: { companyId, contracts: { some: {
+                ...active, branchArea: { id: { in: currentAreas } }, branch: { companyId, active: true },
+              } } },
+              select: { id: true },
+            })
+            await tx.courseEnrollment.createMany({
+              data: members.map(member => ({ courseId: id, employeeId: member.id, automatic: true })),
+              skipDuplicates: true,
+            })
+          }
         }
         await tx.course.update({ where: { id }, data: { status } })
       }
@@ -50,17 +71,27 @@ export default defineEventHandler(async (event) => {
         if (action === 'assign') {
           if (c.status !== 'PUBLICADO') courseError('Publica el curso antes de asignarlo.', 409)
           const found = await tx.employee.findMany({
-            where: { companyId, id: { in: ids }, contracts: { some: active } }, select: { id: true },
+            where: { companyId, id: { in: ids }, contracts: { some: active } },
+            select: { contracts: { where: active, orderBy: { startDate: 'desc' }, take: 1, select: { branchArea: { select: { id: true } } } }, id: true },
           })
           if (found.length !== new Set(ids).size) courseError('Revisa la empresa y vigencia de los contratos.')
+          if (currentAreas.length && found.some(w => !currentAreas.includes(w.contracts[0]!.branchArea.id))) courseError('Solo puedes asignar trabajadores de las áreas del curso.')
           await tx.courseEnrollment.createMany({ data: found.map(w => ({ courseId: id, employeeId: w.id })), skipDuplicates: true })
         }
-        else await tx.courseEnrollment.deleteMany({ where: { courseId: id, employeeId: { in: ids } } })
+        else await tx.courseEnrollment.deleteMany({ where: { courseId: id, automatic: false, employeeId: { in: ids } } })
       }
       else {
         if (!draft) courseError('Pasa el curso a borrador para editarlo.', 409)
         const node = c.nodes.find(n => n.id === input.nodeId)
-        if (action === 'edit') await tx.course.update({ where: { id }, data: fields() })
+        if (action === 'edit') {
+          if (areaIds && currentAreas.some(area => !areaIds.includes(area))) {
+            await tx.courseEnrollment.deleteMany({ where: {
+              courseId: id, automatic: true,
+              employee: { contracts: { none: { ...active, branchArea: { id: { in: areaIds } } } } },
+            } })
+          }
+          await tx.course.update({ where: { id }, data: { ...fields(), areas: { set: areas } } })
+        }
         else if (action === 'addNode') {
           const parent = c.nodes.find(n => n.id === input.parentId)
           if ((input.parentId && !parent) || !childKinds(parent?.kind).includes(input.kind)) courseError('Nivel de contenido inválido.')

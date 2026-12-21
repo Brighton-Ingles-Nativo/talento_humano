@@ -1,3 +1,34 @@
+export function examSummary(enrolled: Set<string>, minimum: number, attempts: {
+  employeeId: string, submittedAt: unknown, score: number | null, expiresAt: Date | string
+}[]) {
+  const started = new Set<string>()
+  const delivered = new Set<string>()
+  const passed = new Set<string>()
+  const graded = new Set<string>()
+  const open = new Set<string>()
+  let pending = 0
+  for (const a of attempts) {
+    if (a.submittedAt && a.score === null) pending++
+    if (!enrolled.has(a.employeeId)) continue
+    started.add(a.employeeId)
+    if (!a.submittedAt) {
+      if (new Date(a.expiresAt).getTime() > Date.now()) open.add(a.employeeId)
+      continue
+    }
+    delivered.add(a.employeeId)
+    if (a.score !== null) {
+      graded.add(a.employeeId)
+      if (a.score >= minimum) passed.add(a.employeeId)
+    }
+  }
+  const ongoing = [...open].filter(id => !delivered.has(id)).length
+  return {
+    total: enrolled.size, untouched: enrolled.size - started.size, ongoing,
+    expired: started.size - delivered.size - ongoing, delivered: delivered.size,
+    passed: passed.size, failed: graded.size - passed.size, pending, attempts: attempts.length,
+  }
+}
+
 export function examType(options: string[]) {
   return !options.length ? 'Desarrollo' : options.length === 2 && options[0] === 'Verdadero' && options[1] === 'Falso' ? 'Verdadero / falso' : 'Alternativas'
 }

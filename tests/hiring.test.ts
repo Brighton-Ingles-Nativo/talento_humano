@@ -25,7 +25,8 @@ test('el avance de lecciones distingue la aprobación del curso y conserva el pr
   const exam = { enabled: true, required: true, minimum: 70, attempts: [attempt] }
   assert.equal(learningSummary([], []).finished, undefined)
   assert.equal(learningSummary([lesson, null], [exam]).percent, 50)
-  assert.equal(learningSummary([lesson], []).finished, undefined)
+  assert.equal(learningSummary([lesson], []).finished, lesson)
+  assert.equal(learningSummary([lesson], [{ ...exam, required: false, attempts: [] }]).finished, lesson)
   assert.equal(learningSummary([lesson], [{ ...exam, attempts: [] }]).finished, undefined)
   assert.equal(learningSummary([lesson], [{ ...exam, attempts: [{ ...attempt, score: null }] }]).missing, 1)
   assert.equal(learningSummary([lesson], [{ ...exam, minimum: 80 }]).finished, undefined)
@@ -53,7 +54,12 @@ async function checkTraining(base: string, companyId: string, token: string, emp
   }
   assert.equal((await fetch(url)).status, 401)
   assert.equal((await fetch(url.replace(companyId, randomUUID()), { headers })).status, 404)
-  await write({ action: 'create', title: 'Inducción temporal', category: 'Inducción' })
+  const areaIds = (await catalog()).areas.map((a: { id: string }) => a.id)
+  assert.equal(areaIds.length, 2)
+  const courseFields = { title: 'Inducción temporal', category: 'Inducción' }
+  await write({ action: 'create', ...courseFields, areaIds: [...areaIds, randomUUID()] }, 400)
+  await write({ action: 'create', ...courseFields, areaIds })
+  assert.deepEqual((await catalog()).courses[0].areas.map((a: { id: string }) => a.id), areaIds)
   const publish = { action: 'status', status: 'PUBLICADO' }
   const assign = { action: 'assign', employees: [employeeId] }
   await write(publish, 400)
@@ -71,7 +77,8 @@ async function checkTraining(base: string, companyId: string, token: string, emp
   form.set('file', new Blob([pdf], { type: 'application/pdf' }), 'material.pdf')
   const upload = await fetch(url + '/materials', { headers, method: 'POST', body: form })
   assert.equal(upload.status, 200, (await upload.text()).slice(0, 200))
-  await write(publish, 400)
+  await write(publish)
+  await write({ action: 'status', status: 'BORRADOR' })
   let personal
   const db = usePrisma()
   const examRequest = async (path: string, body: object, expected = 200) => {
@@ -94,7 +101,8 @@ async function checkTraining(base: string, companyId: string, token: string, emp
     const id = (await list()).exams[0].id
     await examRequest('exams', { action: 'toggle', id })
   await write(publish)
-  assert.equal((await mine()).length, 0)
+  assert.equal((await mine()).length, 1)
+  assert.ok((await catalog()).courses[0].enrollments.every((e: { automatic: boolean }) => e.automatic))
   await write({ ...assign, employees: [employeeId, randomUUID()] }, 400)
   await write(assign)
   await write(assign)
@@ -115,7 +123,9 @@ async function checkTraining(base: string, companyId: string, token: string, emp
     assert.equal((await examRequest('progress', { action: 'complete', nodeId })).completedAt, completed.completedAt)
     const mineLesson = (await mine())[0].course.nodes.find((n: { id: string }) => n.id === nodeId)
     assert.equal(mineLesson.progress[0].completedAt, completed.completedAt)
-    await examRequest('exams', { action: 'toggle', id }, 400)
+    await examRequest('exams', { action: 'toggle', id })
+    assert.equal((await mine())[0].course.exams.length, 0)
+    await examRequest('exams', { action: 'toggle', id })
     assert.equal((await mine())[0].course.exams[0].id, id)
     const start = { action: 'start', examId: id }
     const first = await examRequest('attempts', start)
@@ -124,18 +134,34 @@ async function checkTraining(base: string, companyId: string, token: string, emp
     assert.equal((await examRequest('attempts', start)).attemptId, first.attemptId)
     const submit = { action: 'submit', examId: id, attemptId: first.attemptId, answers: ['0', 'Texto'] }
     assert.equal((await examRequest('attempts', submit)).score, null)
+    assert.equal((await catalog()).courses[0].exams[0].stats.pending, 1)
     await examRequest('attempts', submit, 409)
     await examRequest('exams', { action: 'grade', id, attemptId: first.attemptId, marks: [0, 40] })
     assert.equal((await list()).exams[0].attempts[0].score, 85)
-    const report = (await tracking()).enrollments[0].employee
+    const enrollments = (await tracking()).enrollments
+    assert.equal(enrollments.length, 2)
+    const report = enrollments.find((e: { employeeId: string }) => e.employeeId === employeeId).employee
+    assert.equal(enrollments.find((e: { employeeId: string }) => e.employeeId !== employeeId).employee.lessonProgress.length, 0)
     assert.equal(report.lessonProgress[0].completedAt, completed.completedAt)
     assert.equal(report.examAttempts[0].score, 85)
+    await write({ action: 'status', status: 'ARCHIVADO' })
+    assert.equal((await mine()).length, 0)
+    await write(publish)
+    assert.equal((await mine())[0].course.exams[0].attempts[0].score, 85)
+    assert.equal((await tracking()).enrollments.length, 2)
+    await write({ action: 'status', status: 'BORRADOR' })
+    await write(publish)
     assert.ok(report.examAttempts[0].gradedAt)
     assert.ok(!('answers' in report.examAttempts[0]))
     await examRequest('attempts', start, 400)
     await examRequest('exams', { action: 'retake', id, attemptId: first.attemptId })
     const second = await examRequest('attempts', start)
     assert.notEqual(second.attemptId, first.attemptId)
+    const stats = (await catalog()).courses[0].exams[0].stats
+    assert.equal(stats.attempts, 2)
+    assert.equal(stats.delivered, 1)
+    assert.equal(stats.untouched, 1)
+    assert.equal(stats.pending, 0)
     await db.examAttempt.update({ where: { id: second.attemptId }, data: { expiresAt: new Date(0) } })
     await examRequest('attempts', { ...submit, attemptId: second.attemptId }, 409)
   }
@@ -152,6 +178,17 @@ async function checkTraining(base: string, companyId: string, token: string, emp
   await examRequest('progress', { action: 'open', nodeId }, 403)
   assert.equal((await mine()).length, 0)
   await write({ action: 'status', status: 'BORRADOR' })
+  const beforeEdit = (await catalog()).courses[0].enrollments
+  assert.equal(beforeEdit.length, 2)
+  await write({ action: 'edit', ...courseFields, areaIds: [areaIds[0]] })
+  assert.deepEqual((await catalog()).courses[0].enrollments, beforeEdit)
+  await write({ action: 'edit', ...courseFields, areaIds: [areaIds[1]] })
+  await write(publish)
+  await write(assign, 400)
+  assert.equal((await mine()).length, 0)
+  await write({ action: 'status', status: 'BORRADOR' })
+  await write({ action: 'edit', ...courseFields, areaIds: [] })
+  assert.equal((await catalog()).courses[0].enrollments.length, 0)
   await write({ action: 'unassign', employees: [employeeId] })
   await write({ action: 'removeFile', nodeId, fileId: file.id })
   await write({ action: 'delete' })
@@ -265,7 +302,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const branch = await db.branch.create({ data: {
       name: 'Prueba', code: 'TEST', company: { create: { id: companyId, legalName: 'Prueba temporal', ruc: '20' + randomInt(100000000, 999999999) } },
     } })
-    await db.branchArea.create({ data: { branchId: branch.id, name: 'Prueba' } })
+    await db.branchArea.createMany({ data: ['Prueba', 'Soporte'].map(name => ({ branchId: branch.id, name })) })
     const opening = await db.opening.create({ data: {
       title: 'Prueba de contratación', area: 'Prueba', vacancies: 2, requirements: 'Ejemplo',
       branchId: branch.id, creatorId: account.id, status: 'CERRADA', closedAt: new Date(),
@@ -747,6 +784,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
   finally {
     await db.$transaction([
       db.wellnessActivity.deleteMany({ where: { companyId } }),
+      db.course.deleteMany({ where: { companyId } }),
       db.reviewPeriod.deleteMany({ where: { companyId } }),
       db.reviewForm.deleteMany({ where: { companyId } }),
       db.employmentContract.deleteMany({ where: { employee: { companyId } } }),

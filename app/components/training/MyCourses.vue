@@ -7,12 +7,17 @@ import { learningSummary } from '#shared/utils/learning'
 import { limaTime } from '#shared/utils/interviews'
 
 const props = defineProps<{ companyId: string }>()
-defineEmits<{ back: [], material: [file: { id: string, name: string, size: number }, show: boolean] }>()
+defineEmits<{ material: [file: { id: string, name: string, size: number }, show: boolean] }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
 const url = `/api/courses/${props.companyId}` as const
 const { data, refresh, error } = useFetch(`${url}/mine` as const, { headers, server: false })
 const selected = ref('')
+const cards = computed(() => data.value?.map(en => {
+  const units = en.course.nodes.filter(n => n.kind === 'LECCION')
+  const progress = learningSummary(units.map(n => n.progress[0]?.completedAt), en.course.exams)
+  return { ...en, progress, total: units.length }
+}) ?? [])
 const course = computed(() => data.value?.find(c => c.course.id === selected.value)?.course)
 const lessons = computed(() => outline(course.value?.nodes ?? []).filter(r => r.item.kind === 'LECCION').map(r => r.item))
 const lesson = ref('')
@@ -106,7 +111,7 @@ function submit() {
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-center gap-3">
-      <UiButton v-if="!quiz" variant="outline" :disabled="busy" @click="lesson ? closeLesson(false) : selected ? selected = '' : $emit('back')">{{ lesson ? 'Volver al temario' : selected ? 'Mis cursos' : 'Catálogo' }}</UiButton>
+      <UiButton v-if="course && !quiz" variant="outline" :disabled="busy" @click="lesson ? closeLesson(false) : selected = ''">{{ lesson ? 'Volver al temario' : 'Mis cursos' }}</UiButton>
       <h2 class="text-xl font-semibold">{{ quiz?.title ?? course?.title ?? 'Mis cursos' }}</h2>
     </div>
     <p v-if="message" role="alert" class="text-sm text-destructive">{{ message }}</p>
@@ -114,11 +119,22 @@ function submit() {
     <UiSkeleton v-else-if="!data" class="h-40" />
     <template v-else-if="!course">
       <UiEmpty v-if="!data.length" class="border"><UiEmptyTitle>No tienes cursos publicados asignados</UiEmptyTitle></UiEmpty>
-      <UiCard v-for="en in data" :key="en.course.id" class="gap-2 p-4">
-        <strong>{{ en.course.title }}</strong>
-        <p class="text-sm">{{ en.course.category }} · Asignado {{ limaTime(en.assignedAt) }}</p>
-        <UiButton class="w-fit" @click="selected = en.course.id">Ver curso</UiButton>
-      </UiCard>
+      <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <UiCard v-for="en in cards" :key="en.course.id" class="min-w-0 gap-4 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            {{ en.course.category }}
+            <UiBadge :variant="en.progress.finished ? 'default' : 'secondary'">{{ en.progress.finished ? 'Completado' : en.progress.percent === 100 ? 'Evaluación pendiente' : en.progress.done ? 'En progreso' : 'Por iniciar' }}</UiBadge>
+          </div>
+          <UiCardTitle class="text-lg wrap-anywhere">{{ en.course.title }}</UiCardTitle>
+          <UiCardDescription>Asignado el {{ limaTime(en.assignedAt) }}</UiCardDescription>
+          <div class="mt-auto space-y-2 text-sm">
+            <div class="flex justify-between"><span>{{ en.progress.done }} de {{ en.total }} lecciones</span><strong>{{ en.progress.percent }}%</strong></div>
+            <div class="h-2 overflow-hidden rounded-full bg-muted"><div class="h-full bg-primary" :style="{ width: en.progress.percent + '%' }" /></div>
+            <p>{{ en.progress.missing }} evaluaciones por aprobar</p>
+          </div>
+          <UiButton @click="selected = en.course.id">{{ en.progress.finished ? 'Revisar curso' : 'Abrir curso' }}</UiButton>
+        </UiCard>
+      </div>
     </template>
     <form v-else-if="quiz" class="space-y-4" @submit.prevent="submit">
       <UiBadge class="sticky top-2 z-10">Tiempo restante · {{ Math.floor(remaining / 60) }}:{{ String(remaining % 60).padStart(2, '0') }}</UiBadge>
@@ -142,7 +158,6 @@ function submit() {
       <UiCard class="gap-2 p-4">
         <strong>Avance · {{ summary.percent }}% · {{ summary.done }}/{{ lessons.length }} lecciones completadas</strong>
         <p v-if="summary.finished">Curso completado el {{ limaTime(summary.finished) }}</p>
-        <p v-if="!course.exams.some(e => e.required)">Examen obligatorio pendiente de publicación.</p>
         <p v-if="summary.missing">Evaluaciones obligatorias por aprobar · {{ summary.missing }}</p>
         <p v-if="summary.average !== null">Promedio · {{ summary.average }}/100</p>
       </UiCard>

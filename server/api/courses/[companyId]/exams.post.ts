@@ -41,9 +41,6 @@ export default defineEventHandler(async (event) => {
       }
       if (!exam) courseError('Selecciona la evaluación.')
       if (b.action === 'toggle') {
-        if (exam.enabled && exam.required && course.status === 'PUBLICADO' && !await tx.academicExam.count({
-          where: { courseId, enabled: true, required: true, id: { not: exam.id } },
-        })) courseError('Activa otro examen obligatorio o pasa el curso a borrador antes de desactivar este examen.')
         await tx.academicExam.update({ where: { id: exam.id }, data: { enabled: !exam.enabled } })
         return
       }

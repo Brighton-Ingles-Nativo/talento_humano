@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { toast } from 'vue-sonner'
-import { PlusIcon, LibraryIcon, ClipboardCheckIcon } from '@lucide/vue'
-import { attemptState, examType } from '#shared/utils/exams'
+import { PlusIcon } from '@lucide/vue'
+import { attemptState, examSummary, examType } from '#shared/utils/exams'
 import { levelNames, outline } from '#shared/utils/courses'
 import { limaTime } from '#shared/utils/interviews'
 
-const props = defineProps<{ companyId: string, course: {
+const emit = defineEmits<{ changed: [], back: [] }>()
+const props = defineProps<{ companyId: string, mode: 'new' | 'bank' | 'list' | 'results' | 'edit', examId?: string, course: {
   id: string, category: string, status: string,
   nodes: { id: string, title: string, kind: string, position: number, parentId: string | null }[],
   enrollments: { employeeId: string, employee: { fullName: string } }[],
@@ -17,6 +18,8 @@ const courseId = props.course.id
 const { data, error, refresh } = useFetch(endpoint, { headers, query: { courseId }, server: false })
 type Exam = NonNullable<typeof data.value>['exams'][number]
 type Attempt = Exam['attempts'][number]
+const enrolled = computed(() => new Set(props.course.enrollments.map(e => e.employeeId)))
+const visibleExams = computed(() => data.value?.exams.filter(e => props.examId === e.id))
 const scopes = computed(() => outline(props.course.nodes).map(r => r.item).filter(n => ['MODULO', 'SESION'].includes(n.kind)))
 function scope(id: string | null) {
   const node = scopes.value.find(n => n.id === id)
@@ -68,7 +71,8 @@ async function send(action: string, fields: object) {
     modal.value = ''
     confirm.value = undefined
     await refresh()
-    if (action === 'save') show('list')
+    emit('changed')
+    if (action === 'save' || action === 'delete') emit('back')
     if (action === 'question') {
       filter.value = ''
       if (result.questionId && view.value === 'edit') weights.value[result.questionId] = 1
@@ -89,42 +93,45 @@ function newQuestion() {
   message.value = ''
   modal.value = 'question'
 }
+let initialized = false
+watch(data, (value) => {
+  if (!value || initialized) return
+  initialized = true
+  const exam = value.exams.find(e => e.id === props.examId)
+  if (props.mode === 'bank') show('bank')
+  else if (props.mode === 'new') show('edit')
+  else if (exam && props.mode === 'edit' && !exam.enabled && !exam.attempts.length) show('edit', exam)
+  else if (exam && props.mode === 'results') show('results', exam)
+}, { immediate: true })
+const attempts = computed(() => {
+  const pending = (a: Attempt) => Number(!!a.submittedAt && a.score === null)
+  return [...(current.value?.attempts ?? [])].sort((a, b) => pending(b) - pending(a))
+})
 </script>
 
 <template>
   <div class="min-w-0 space-y-4">
     <div v-if="error">No se pudieron cargar las evaluaciones. <UiButton variant="outline" @click="refresh()">Reintentar</UiButton></div>
-    <template v-else-if="data">
-      <div class="flex flex-wrap items-center gap-2">
-        <h3 class="mr-auto font-semibold">{{ view === 'list' ? 'Evaluaciones del curso' : view === 'bank' ? 'Banco de preguntas' : view === 'edit' ? activeId ? 'Editar evaluación' : 'Nueva evaluación' : current?.title }}</h3>
-        <template v-if="view === 'list'">
-          <UiButton variant="outline" @click="show('bank')"><LibraryIcon /> Banco de preguntas ({{ data.bank.length }})</UiButton>
-          <UiButton @click="show('edit')"><PlusIcon /> Nueva evaluación</UiButton>
-        </template>
-        <UiButton v-else variant="outline" :disabled="busy" @click="show('list')">{{ view === 'edit' ? 'Cancelar' : 'Volver a evaluaciones' }}</UiButton>
-      </div>
+    <UiSkeleton v-else-if="!data" class="h-40" />
+    <template v-else>
+      <h3 v-if="view === 'results'" class="font-semibold wrap-anywhere">{{ current?.title }}</h3>
+      <UiButton v-if="view === 'edit'" variant="outline" :disabled="busy" @click="emit('back')">Cancelar</UiButton>
       <UiFieldError v-if="message && !modal && !confirm">{{ message }}</UiFieldError>
       <template v-if="view === 'list'">
-        <p v-if="!data.exams.some(e => e.enabled && e.required)" class="rounded-md border p-3 text-sm">Falta un examen obligatorio activo para este curso.</p>
-        <p class="text-sm text-muted-foreground">Las evaluaciones activas se habilitan al publicar el curso para sus {{ course.enrollments.length }} trabajadores asignados.</p>
-        <UiEmpty v-if="!data.exams.length" class="border">
-          <ClipboardCheckIcon class="size-8 text-muted-foreground" />
-          <UiEmptyTitle>Sin evaluaciones</UiEmptyTitle>
-          <UiEmptyDescription>Crea una evaluación y agrega preguntas nuevas o del banco de la empresa.</UiEmptyDescription>
-        </UiEmpty>
-        <UiCard v-for="e in data.exams" :key="e.id" class="gap-3 p-4">
+        <p v-if="!visibleExams?.length">Evaluación no disponible.</p>
+        <UiCard v-for="e in visibleExams" :key="e.id" class="gap-3 p-4">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="wrap-anywhere">{{ e.title }}</strong>
             <UiBadge :variant="e.enabled ? 'default' : 'secondary'">{{ e.enabled ? course.status === 'PUBLICADO' ? 'Activa' : 'Curso sin publicar' : 'Inactiva' }}</UiBadge>
-            <UiBadge v-if="e.attempts.some(a => a.submittedAt && a.score === null)" variant="outline">Por calificar</UiBadge>
           </div>
           <p class="text-sm text-muted-foreground">{{ scope(e.nodeId) }} · {{ e.required ? 'Obligatoria' : 'Opcional' }} · {{ e.items.length }} preguntas · {{ e.minutes }} min · Intentos permitidos {{ e.tries }} · Mínimo {{ e.minimum }}/100</p>
+          <TrainingExamSummary :stats="examSummary(enrolled, e.minimum, e.attempts)" :enabled="e.enabled" />
           <div class="flex flex-wrap gap-2">
-            <UiButton size="sm" @click="show('results', e)">Resultados ({{ e.attempts.length }})</UiButton>
+            <UiButton size="sm" @click="show('results', e)">Ver resultados</UiButton>
             <UiButton size="sm" variant="outline" @click="confirm = { action: 'toggle', id: e.id, title: e.enabled ? 'Desactivar evaluación' : 'Activar evaluación', detail: e.enabled ? 'Se bloquearán los nuevos intentos. Los iniciados podrán terminarse.' : 'Estará disponible para los trabajadores asignados cuando el curso esté publicado. Desde el primer intento ya no se podrá editar.' }">{{ e.enabled ? 'Desactivar' : 'Activar' }}</UiButton>
             <template v-if="!e.enabled && !e.attempts.length">
-              <UiButton size="sm" variant="outline" @click="show('edit', e)">Editar</UiButton>
-              <UiButton size="sm" variant="ghost" @click="confirm = { action: 'delete', id: e.id, title: 'Eliminar evaluación', detail: e.title }">Eliminar</UiButton>
+              <UiButton size="sm" variant="outline" @click="show('edit', e)">Editar evaluación</UiButton>
+              <UiButton size="sm" variant="ghost" @click="confirm = { action: 'delete', id: e.id, title: 'Eliminar evaluación', detail: e.title }">Eliminar evaluación</UiButton>
             </template>
           </div>
         </UiCard>
@@ -165,7 +172,8 @@ function newQuestion() {
       </form>
       <template v-else-if="current">
         <p class="text-sm text-muted-foreground">{{ scope(current.nodeId) }} · Nota mínima {{ current.minimum }}/100</p>
-        <div v-for="a in current.attempts" :key="a.id" class="flex flex-wrap items-center gap-3 border-b pb-3 text-sm">
+        <TrainingExamSummary :stats="examSummary(enrolled, current.minimum, current.attempts)" :enabled="current.enabled" />
+        <div v-for="a in attempts" :key="a.id" class="flex flex-wrap items-center gap-3 border-b pb-3 text-sm">
           <div class="mr-auto"><strong>{{ a.employee.fullName }}</strong><p>Intento {{ a.number }} · {{ limaTime(a.startedAt) }}</p></div>
           <UiBadge variant="secondary">{{ attemptState(a, current.minimum) }}</UiBadge>
           <strong v-if="a.score !== null">{{ a.score }}/100</strong>
