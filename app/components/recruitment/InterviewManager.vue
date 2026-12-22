@@ -61,7 +61,7 @@ async function save() {
     const details = scheduling.value
       ? { date: date.value, time: time.value, interviewerId: interviewerId.value, mode: mode.value, location: location.value, notes: notes.value }
       : { result: result.value, feedback: feedback.value }
-    await $fetch(`/api/applications/${props.companyId}/${props.applicationId}/interviews`, {
+    await $fetch(`/api/rrhh/seleccion/applications/${props.companyId}/${props.applicationId}/interviews`, {
       method: 'POST', headers: { authorization: 'Bearer ' + token.value },
       body: { action: action.value, id: selected.value?.id, version: selected.value?.version, ...details },
     })

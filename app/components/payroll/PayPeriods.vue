@@ -10,7 +10,7 @@ import { limaTime } from '#shared/utils/interviews'
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/payroll/${props.companyId}/periods` as const
+const endpoint = `/api/rrhh/planillas/payroll/${props.companyId}/periods` as const
 const route = useRoute()
 const id = ref(typeof route.query.periodo === 'string' ? route.query.periodo : '')
 const today = () => limaTime(new Date()).slice(0, 10)

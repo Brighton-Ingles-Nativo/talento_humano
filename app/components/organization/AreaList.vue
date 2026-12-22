@@ -30,7 +30,7 @@ async function save() {
   busy.value = true
   message.value = ''
   try {
-    await $fetch(`/api/companies/${props.companyId}/branches/${branchId.value}/areas`, {
+    await $fetch(`/api/core/companies/${props.companyId}/branches/${branchId.value}/areas`, {
       method: 'POST', headers: { authorization: 'Bearer ' + token.value },
       body: { action: action.value, name: name.value, id: current.value?.id },
     })

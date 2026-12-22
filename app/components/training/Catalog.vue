@@ -8,7 +8,7 @@ import { childKinds, courseStates, extension, levelNames, maxMaterial, outline }
 const props = defineProps<{ companyId: string, learning?: boolean }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/courses/${props.companyId}` as const
+const endpoint = `/api/rrhh/capacitaciones/courses/${props.companyId}` as const
 const { data, refresh, error, status } = useFetch(endpoint, { headers, server: false, immediate: !props.learning })
 type Course = NonNullable<typeof data.value>['courses'][number]
 type Item = Course['nodes'][number]

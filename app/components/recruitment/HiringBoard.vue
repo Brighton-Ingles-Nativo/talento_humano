@@ -4,7 +4,7 @@ import { toast } from 'vue-sonner'
 
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
-const { data, status, refresh, error } = useFetch(`/api/hiring/${props.companyId}` as const, {
+const { data, status, refresh, error } = useFetch(`/api/rrhh/seleccion/hiring/${props.companyId}` as const, {
   headers: { authorization: `Bearer ${token.value}` }, server: false,
 })
 const tab = ref('pending')

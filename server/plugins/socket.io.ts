@@ -1,3 +1,4 @@
+import { registerSystemEvents } from '../core/realtime/system'
 import type { IncomingMessage } from 'node:http'
 import { Server as Engine } from 'engine.io'
 import { defineEventHandler } from 'h3'
@@ -9,15 +10,7 @@ export default defineNitroPlugin((nitroApp) => {
   const io = new Server<ClientToServerEvents, ServerToClientEvents>()
   io.bind(engine)
 
-  io.on('connection', (socket) => {
-    socket.emit('system:ready', { connectedAt: new Date().toISOString() })
-
-    socket.on('system:ping', (acknowledge) => {
-      if (typeof acknowledge === 'function') {
-        acknowledge({ timestamp: new Date().toISOString() })
-      }
-    })
-  })
+  registerSystemEvents(io)
 
   nitroApp.router.use('/socket.io/', defineEventHandler({
     handler(event) {

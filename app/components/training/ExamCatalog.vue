@@ -6,7 +6,7 @@ const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const route = useRoute()
 const { remember } = useCourseSelection(props.companyId)
-const { data, refresh, error } = useFetch(`/api/courses/${props.companyId}` as const, {
+const { data, refresh, error } = useFetch(`/api/rrhh/capacitaciones/courses/${props.companyId}` as const, {
   headers: { authorization: 'Bearer ' + token.value }, server: false,
 })
 const search = ref('')

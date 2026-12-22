@@ -3,7 +3,7 @@ import { courseStates } from '#shared/utils/courses'
 const props = defineProps<{ companyId: string, title: string }>()
 const { token } = useAuth()
 const { selected, remember, choose } = useCourseSelection(props.companyId)
-const { data, refresh, error } = useFetch(`/api/courses/${props.companyId}` as const, {
+const { data, refresh, error } = useFetch(`/api/rrhh/capacitaciones/courses/${props.companyId}` as const, {
   headers: { authorization: 'Bearer ' + token.value }, server: false,
 })
 const course = computed(() => data.value?.courses.find(c => c.id === selected.value))

@@ -4,7 +4,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { uploadsDirectory } from '../server/utils/uploads'
+import { uploadsDirectory } from '../server/core/storage/uploads'
 import { usePrisma, disconnectPrisma } from '../server/utils/prisma'
 import { normalizeDniDate, parseHire } from '../shared/utils/hiring.ts'
 import { calendarFor, type Planner } from '../shared/utils/schedules.ts'
@@ -13,8 +13,8 @@ import { clockNames, measure } from '../shared/utils/attendance.ts'
 import ExcelJS from 'exceljs'
 import { exportTareo } from '../app/utils/tareoExcel.ts'
 import { closingConditions, periodDates } from '../shared/utils/tareo.ts'
-import { DniperuService } from '../server/utils/dniperu-service'
-import { buscarUbigeoInei } from '../server/utils/ubigeo-inei'
+import { DniperuService } from '../server/integrations/dniperu/dniperu-service'
+import { buscarUbigeoInei } from '../server/integrations/ubigeo/ubigeo-inei'
 import { removeEmptyTestDirectory } from './upload-cleanup.ts'
 import { learningSummary } from '../shared/utils/learning.ts'
 
@@ -40,7 +40,7 @@ test('el avance de lecciones distingue la aprobación del curso y conserva el pr
 })
 
 async function checkTraining(base: string, companyId: string, token: string, employeeId: string) {
-  const url = base + '/api/courses/' + companyId
+  const url = base + '/api/rrhh/capacitaciones/courses/' + companyId
   const headers = { authorization: 'Bearer ' + token }
   const catalog = () => fetch(url, { headers }).then(r => r.json())
   const mine = () => fetch(url + '/mine', { headers }).then(r => r.json())
@@ -293,10 +293,10 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     body: JSON.stringify(body),
   })
   try {
-    const registration = await post('/api/auth/register', { username, email, password, name: 'Prueba temporal' }).then(r => r.json())
+    const registration = await post('/api/core/auth/register', { username, email, password, name: 'Prueba temporal' }).then(r => r.json())
     assert.ok(registration.success)
     const account = await db.user.findUniqueOrThrow({ where: { username } })
-    const login = await post('/api/auth/login', { username, password }).then(r => r.json())
+    const login = await post('/api/core/auth/login', { username, password }).then(r => r.json())
     const token = login.token
     assert.ok(token)
     const branch = await db.branch.create({ data: {
@@ -314,12 +314,12 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const a = await create(newEmail)
     const b = await create(email)
     const c = await create(randomUUID() + '@example.test')
-    const resource = '/api/applications/' + companyId + '/'
+    const resource = '/api/rrhh/seleccion/applications/' + companyId + '/'
     const path = resource + a.id
-    const board = base + '/api/hiring/' + companyId
+    const board = base + '/api/rrhh/seleccion/hiring/' + companyId
     const get = (url: string) => fetch(url, { headers: { authorization: 'Bearer ' + token } }).then(r => r.json())
     assert.equal((await fetch(board)).status, 401)
-    assert.deepEqual(await get(base + '/api/hiring/' + randomUUID()), [])
+    assert.deepEqual(await get(base + '/api/rrhh/seleccion/hiring/' + randomUUID()), [])
     await db.application.update({ where: { id: a.id }, data: { status: 'RECIBIDA' } })
     assert.equal((await get(board)).length, 2)
     assert.equal((await post(path, { from: 'RECIBIDA', status: 'SELECCIONADA' }, token, 'PATCH')).status, 200)
@@ -339,9 +339,9 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const receipt = await hires.find(r => r.ok)!.json()
     assert.ok(receipt.activation)
     const activation = { token: receipt.activation, password: randomUUID() }
-    assert.equal((await post('/api/auth/activate', activation)).status, 200)
-    assert.equal((await post('/api/auth/activate', activation)).status, 410)
-    const employeeLogin = await post('/api/auth/login', { username: newEmail, password: activation.password }).then(r => r.json())
+    assert.equal((await post('/api/core/auth/activate', activation)).status, 200)
+    assert.equal((await post('/api/core/auth/activate', activation)).status, 410)
+    const employeeLogin = await post('/api/core/auth/login', { username: newEmail, password: activation.password }).then(r => r.json())
     assert.ok(employeeLogin.success)
     const contract = await db.employmentContract.findUniqueOrThrow({ where: { applicationId: a.id }, include: { employee: true } })
     assert.equal(contract.employee.dni, fields.dni)
@@ -350,7 +350,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await db.application.findUniqueOrThrow({ where: { id: a.id } })).fullName, a.fullName)
     assert.equal(contract.monthlySalary.toString(), fields.monthlySalary)
     assert.equal(contract.employee.id, receipt.employeeId)
-    const planning = '/api/schedules/' + companyId
+    const planning = '/api/rrhh/planillas/schedules/' + companyId
     const load = (): Promise<Planner> => get(base + planning)
     const write = async (body: object, status = 200) => {
       const response = await post(planning, body, token)
@@ -384,7 +384,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal(existing.activation, null)
     assert.equal(existing.completed, true)
     await checkTraining(base, companyId, token, existing.employeeId)
-    const performance = '/api/performance/' + companyId
+    const performance = '/api/rrhh/desempeno/' + companyId
     const evaluate = async (body: object, expected = 200, auth = token) => {
       const res = await post(performance, body, auth)
       const json = await res.json()
@@ -489,7 +489,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const restored = await load()
     assert.equal(restored.daysOff.length, 0)
     assert.equal(calendarFor(restored, restored.workers[0]!)(holiday.date)?.shift?.id, morning)
-    const attendance = '/api/attendance/' + companyId
+    const attendance = '/api/rrhh/planillas/attendance/' + companyId
     const dayUrl = base + attendance + '?date=' + fields.startDate
     const dayRow = async () => (await get(dayUrl)).find((r: { id: string }) => r.id === contract.id)
     assert.equal((await fetch(dayUrl)).status, 401)
@@ -541,7 +541,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     await write({ ...override, date: '2026-12-12', shiftId: null })
     const sunday = { ...override, date: prior, shiftId: morning }
     await write(sunday)
-    const tareo = '/api/tareo/' + companyId
+    const tareo = '/api/rrhh/planillas/tareo/' + companyId
     const loadTimesheet = () => get(base + tareo)
     const open = { action: 'ABRIR', date: prior, frequency: 'Semanal' }
     assert.equal((await post(tareo, open)).status, 401)
@@ -600,7 +600,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await post(attendance, fix, token)).status, 409)
     assert.equal((await request({ ...overtimeRequest, start: prior })).status, 409)
     await act('REABRIR', 400)
-    const payPath = '/api/payroll/' + companyId
+    const payPath = '/api/rrhh/planillas/payroll/' + companyId
     const salaries = payPath + '/salaries'
     const periods = payPath + '/periods'
     const payData = async () => (await get(base + periods)).selected
@@ -636,7 +636,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.deepEqual((await payData()).rows, modified.rows)
     await payAction('CERRADO', '', 400)
     await payAction('CERRADO', 'Revisión autorizada')
-    const labor = base + '/api/labor/' + companyId
+    const labor = base + '/api/rrhh/personal/labor/' + companyId
     const laborGet = (query: string, auth = employeeLogin.token) => fetch(labor + '?' + query, { headers: { authorization: 'Bearer ' + auth } })
     assert.equal((await laborGet('view=gestion')).status, 403)
     const other = await db.employmentContract.findFirstOrThrow({ where: { employeeId: existing.employeeId } })
@@ -651,7 +651,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       assert.ok(response.ok, (await response.text()).slice(0, 250))
     }
     try {
-      const wellness = base + '/api/wellness/' + companyId
+      const wellness = base + '/api/rrhh/bienestar/' + companyId
       const activity = async () => (await get(wellness)).activities[0]
       const changeActivity = async (action: string, fields: Record<string, string>, expected = 200) => {
         const body = new FormData()
@@ -663,7 +663,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       await changeActivity('activity', { amount: '150.80', status: 'Programada', location: 'Sede', employeeId: existing.employeeId })
       const initial = await activity()
       const target = { id: initial.id, version: '1' }
-      const communications = base + '/api/communications/' + companyId
+      const communications = base + '/api/rrhh/comunicaciones/' + companyId
       const publish = async (kind: string, start = '') => {
         const form = new FormData()
         const fields = {
@@ -683,7 +683,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
         return (await res.json()).posts
       }
       const surveyId = await publish('survey')
-      const surveyPath = '/api/communications/' + companyId + '/' + surveyId
+      const surveyPath = '/api/rrhh/comunicaciones/' + companyId + '/' + surveyId
       const answer = { action: 'answer', answers: ['Satisfecho', 'Prueba'] }
       assert.equal((await post(surveyPath, answer, token)).status, 404)
       assert.equal((await post(surveyPath, answer, employeeLogin.token)).status, 200)
@@ -699,7 +699,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       const fileId = (await inbox('notice'))[0].files[0].id
       const fileResult = await fetch(communications + '/' + noticeId + '?file=' + fileId, { headers: { authorization: 'Bearer ' + employeeLogin.token } })
       assert.equal(await fileResult.text(), '%PDF-1.4\n%%EOF')
-      assert.equal((await post('/api/communications/' + companyId + '/' + noticeId, { action: 'read' }, employeeLogin.token)).status, 200)
+      assert.equal((await post('/api/rrhh/comunicaciones/' + companyId + '/' + noticeId, { action: 'read' }, employeeLogin.token)).status, 200)
       assert.equal((await inbox('notice'))[0].done, 1)
       await unlink(join(uploadsDirectory, 'company', companyId, 'comunicados', noticeId, fileId))
       await removeEmptyTestDirectory('company', companyId, 'comunicados', noticeId)

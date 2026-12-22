@@ -9,7 +9,7 @@ import { limaTime } from '#shared/utils/interviews'
 
 const props = defineProps<{ companyId: string, courseId: string, title: string }>()
 const { token } = useAuth()
-const { data, refresh, error, status } = useFetch(`/api/courses/${props.companyId}/progress` as const, {
+const { data, refresh, error, status } = useFetch(`/api/rrhh/capacitaciones/courses/${props.companyId}/progress` as const, {
   headers: { authorization: 'Bearer ' + token.value }, query: { courseId: props.courseId }, server: false,
 })
 const search = ref('')

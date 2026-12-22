@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomInt, randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { unlink } from 'node:fs/promises'
-import { readResume, resumeFile } from '../server/utils/resume-storage'
+import { readResume, resumeFile } from '../server/domains/rrhh/seleccion/services/resume-storage'
 import { disconnectPrisma, usePrisma } from '../server/utils/prisma'
 import type { AuthResponse } from '../shared/types/auth'
 import { parseApplicant, parseReview } from '../shared/utils/applications.ts'
@@ -36,23 +36,24 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
     return { method: 'POST', body }
   }
   try {
-    const auth: AuthResponse = await fetch(base + '/api/auth/register', json({ ...credentials, email: username + '@example.test', name: 'Prueba temporal' })).then(r => r.json())
+    const auth: AuthResponse = await fetch(base + '/api/core/auth/register', json({ ...credentials, email: username + '@example.test', name: 'Prueba temporal' })).then(r => r.json())
     assert.ok(auth.user, auth.message)
-    const login: AuthResponse = await fetch(base + '/api/auth/login', json(credentials)).then(r => r.json())
+    const login: AuthResponse = await fetch(base + '/api/core/auth/login', json(credentials)).then(r => r.json())
     assert.ok(login.token)
     const headers = { authorization: 'Bearer ' + login.token }
     const company = await db.company.create({
       data: { id: companyId, legalName: 'Prueba temporal', ruc: '20' + randomInt(100000000, 999999999), branches: { create: { name: 'Prueba', code: 'TEST' } } },
       include: { branches: true },
     })
+    await db.branchArea.create({ data: { branchId: company.branches[0]!.id, name: 'Test' } })
     const create = () => db.opening.create({ data: {
       branchId: company.branches[0]!.id, creatorId: auth.user!.id, title: 'Prueba temporal', area: 'Test',
       vacancies: 1, requirements: 'Prueba', status: 'PUBLICADA', publishedAt: new Date(),
     } })
     const first = await create()
     const second = await create()
-    const portal = base + '/api/jobs/' + first.id + '/apply'
-    const api = base + '/api/applications/' + companyId
+    const portal = base + '/api/rrhh/seleccion/jobs/' + first.id + '/apply'
+    const api = base + '/api/rrhh/seleccion/applications/' + companyId
     assert.equal((await fetch(portal, form('incorrecto'))).status, 400)
     assert.equal((await fetch(portal, form(pdf, false))).status, 400)
     const submitted = await fetch(portal, form())
@@ -103,7 +104,7 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
     assert.equal(reviewed.interviews[0].scheduledAt, '2026-02-12T15:30:00.000Z')
     assert.equal(reviewed.interviews[0].result, 'FAVORABLE')
     assert.equal(reviewed.interviews[1].status, 'CANCELADA')
-    const bank = base + '/api/talent/' + companyId
+    const bank = base + '/api/rrhh/seleccion/talent/' + companyId
     const loadBank = () => fetch(bank, { headers }).then(r => r.json())
     const permission = (authorized: boolean) => fetch(resource + '/talent', {
       method: 'PATCH', headers: review.headers, body: JSON.stringify({ authorized }),
@@ -144,7 +145,7 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
     const fourth = await create()
     const optIn = form()
     optIn.body.append('talentConsent', 'yes')
-    assert.equal((await fetch(base + '/api/jobs/' + fourth.id + '/apply', optIn)).status, 201)
+    assert.equal((await fetch(base + '/api/rrhh/seleccion/jobs/' + fourth.id + '/apply', optIn)).status, 201)
     assert.ok((await loadBank()).candidates[0].profileId)
     assert.equal((await loadBank()).candidates.length, 1)
     assert.equal((await loadBank()).candidates[0].applications.length, 4)
@@ -157,6 +158,7 @@ test('portal y registro manual comparten candidato, aíslan CV y conservan histo
       db.application.deleteMany({ where: { candidate: { companyId } } }),
       db.candidate.deleteMany({ where: { companyId } }),
       db.opening.deleteMany({ where: { branch: { companyId } } }),
+      db.branchArea.deleteMany({ where: { branch: { companyId } } }),
       db.branch.deleteMany({ where: { companyId } }),
       db.company.deleteMany({ where: { id: companyId } }),
       db.user.deleteMany({ where: { username } }),

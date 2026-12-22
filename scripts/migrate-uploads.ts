@@ -2,7 +2,7 @@ import 'dotenv/config'
 import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import pg from 'pg'
-import { logoFile, logoRelativePath, profileDirectory, resumeRelativePath, uploadsDirectory } from '../server/utils/uploads'
+import { logoFile, logoRelativePath, profileDirectory, resumeRelativePath, uploadsDirectory } from '../server/core/storage/uploads'
 
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
 const originals: [string, string][] = []

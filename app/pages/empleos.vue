@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: false })
 useHead({ title: 'Ofertas laborales · Talento Humano' })
-const { data, error } = await useFetch('/api/jobs')
+const { data, error } = await useFetch('/api/rrhh/seleccion/jobs')
 </script>
 
 <template>

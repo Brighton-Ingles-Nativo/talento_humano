@@ -11,7 +11,7 @@ const props = defineProps<{ companyId: string }>()
 const { activeCompany } = useCompanies()
 const { token } = useAuth()
 const route = useRoute()
-const endpoint = `/api/tareo/${props.companyId}` as const
+const endpoint = `/api/rrhh/planillas/tareo/${props.companyId}` as const
 const headers = { authorization: 'Bearer ' + token.value }
 const id = ref(typeof route.query.periodo === 'string' ? route.query.periodo : '')
 const { data, status, error, refresh } = useFetch(endpoint, { headers, server: false, query: { id } })

@@ -9,7 +9,7 @@ import { daysInMonth, moveDay, moveMonth, monthLabel, monthStart, validDay, mond
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/attendance/${props.companyId}` as const
+const endpoint = `/api/rrhh/planillas/attendance/${props.companyId}` as const
 const today = () => limaTime(new Date()).slice(0, 10)
 const route = useRoute()
 const requested = ref(validDay(route.query.fecha) ? route.query.fecha : '')

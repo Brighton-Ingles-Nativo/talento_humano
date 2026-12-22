@@ -16,7 +16,7 @@ async function submit() {
   errors.value = validateOrganization(form, 'branch')
   message.value = ''
   if (Object.keys(errors.value).length) { document.getElementById(`branch-${Object.keys(errors.value)[0]}`)?.focus(); return }
-  const base = `/api/companies/${props.companyId}/branches`
+  const base = `/api/core/companies/${props.companyId}/branches`
   const branch = await save<Branch>(props.branch ? `${base}/${props.branch.id}` : base, props.branch ? 'PUT' : 'POST', { ...form })
   if (branch) { toast.success(props.branch ? 'Sede actualizada.' : 'Sede creada.'); emit('saved') }
 }

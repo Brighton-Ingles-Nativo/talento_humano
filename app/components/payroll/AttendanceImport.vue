@@ -7,7 +7,7 @@ import { clocks, clockLabels, type ImportRow } from '#shared/utils/attendance'
 const props = defineProps<{ companyId: string }>()
 const emit = defineEmits<{ saved: [date: string] }>()
 const { token } = useAuth()
-const endpoint = `/api/attendance/${props.companyId}` as const
+const endpoint = `/api/rrhh/planillas/attendance/${props.companyId}` as const
 const headers = { authorization: 'Bearer ' + token.value }
 const open = ref(false)
 const busy = ref(false)

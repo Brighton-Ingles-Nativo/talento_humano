@@ -6,7 +6,7 @@ import { applicationStages, reviewStages, type ApplicationStage } from '#shared/
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: `Bearer ${token.value}` }
-const endpoint = `/api/applications/${props.companyId}` as const
+const endpoint = `/api/rrhh/seleccion/applications/${props.companyId}` as const
 const { data, error, refresh, status } = useFetch(endpoint, { headers, server: false })
 const route = useRoute()
 const search = ref('')

@@ -8,7 +8,7 @@ const manage = props.section !== 'personal'
 const tab = ref(manage ? props.section === 'boletas' ? 'boletas' : 'contratos' : 'asistencia')
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const url = `/api/labor/${props.companyId}` as const
+const url = `/api/rrhh/personal/labor/${props.companyId}` as const
 const contract = ref('')
 const month = ref(limaTime(new Date()).slice(0, 7))
 const { data, refresh, status, error } = useFetch(url, { headers, server: false, query: { view: manage ? 'gestion' : 'personal', contract, month } })

@@ -24,14 +24,14 @@ let png: Buffer
 async function account() {
   const username = `photo_test_${randomUUID().replaceAll('-', '')}`
   const credentials = { username, password: `Photo#${randomUUID()}` }
-  const registration: AuthResponse = await fetch(`${baseUrl}/api/auth/register`, {
+  const registration: AuthResponse = await fetch(`${baseUrl}/api/core/auth/register`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ ...credentials, name: 'Foto de prueba', email: `${username}@example.test` }),
   }).then(response => response.json())
   assert.equal(registration.success, true, registration.message)
   assert.ok(registration.user)
   users.push(registration.user.id)
-  const login: AuthResponse = await fetch(`${baseUrl}/api/auth/login`, {
+  const login: AuthResponse = await fetch(`${baseUrl}/api/core/auth/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(credentials),
   }).then(response => response.json())
   assert.equal(login.success, true, login.message)
@@ -43,7 +43,7 @@ async function upload(data: Buffer, type = 'image/png', bearer: string | null = 
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(data)], { type }), '../../foto.png')
   form.append('user_id', users[1]!)
-  const response = await fetch(`${baseUrl}/api/auth/avatar`, {
+  const response = await fetch(`${baseUrl}/api/core/auth/avatar`, {
     method: 'POST', headers: bearer ? { authorization: `Bearer ${bearer}` } : {}, body: form,
   })
   assert.equal(response.status, 200)
@@ -53,7 +53,7 @@ async function upload(data: Buffer, type = 'image/png', bearer: string | null = 
 }
 
 async function remove(bearer: string | null = token) {
-  return fetch(`${baseUrl}/api/auth/avatar`, {
+  return fetch(`${baseUrl}/api/core/auth/avatar`, {
     method: 'DELETE', headers: bearer ? { authorization: `Bearer ${bearer}` } : {},
   }).then(response => response.json()) as Promise<AuthResponse>
 }
@@ -69,7 +69,7 @@ before(async () => {
 after(async () => {
   try {
     for (const url of pictures) {
-      if (/^\/api\/avatars\/[0-9a-f-]{36}\.webp$/.test(url)) await rm(join(directory, 'usuarios', userId, 'perfil', basename(url)), { force: true })
+      if (/^\/api\/core\/storage\/avatars\/[0-9a-f-]{36}\.webp$/.test(url)) await rm(join(directory, 'usuarios', userId, 'perfil', basename(url)), { force: true })
     }
     await prisma.user.deleteMany({ where: { id: { in: users } } })
     if (userId) {
@@ -94,7 +94,7 @@ test('sube una foto propia, persiste la ruta y sirve un WebP privado sin metadat
   assert.equal(response.success, true, response.message)
   const url = response.user?.pic_user
   assert.ok(url)
-  assert.match(url, /^\/api\/avatars\/[0-9a-f-]{36}\.webp$/)
+  assert.match(url, /^\/api\/core\/storage\/avatars\/[0-9a-f-]{36}\.webp$/)
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).picture, url)
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: users[1] } })).picture, null)
   await access(join(directory, 'usuarios', userId, 'perfil', basename(url)))
@@ -108,11 +108,22 @@ test('sube una foto propia, persiste la ruta y sirve un WebP privado sin metadat
   assert.ok(metadata.width <= 512 && metadata.height <= 512)
   assert.equal(metadata.exif, undefined)
   assert.equal(metadata.xmp, undefined)
-  const me: AuthResponse = await fetch(`${baseUrl}/api/auth/me`, { headers: { authorization: `Bearer ${token}` } }).then(result => result.json())
+  const me: AuthResponse = await fetch(`${baseUrl}/api/core/auth/me`, { headers: { authorization: `Bearer ${token}` } }).then(result => result.json())
   assert.equal(me.user?.pic_user, url)
+  const legacy = url.replace('/api/core/storage/avatars/', '/api/avatars/')
+  await prisma.user.update({ where: { id: userId }, data: { picture: legacy } })
+  try {
+    const headers = { authorization: `Bearer ${token}` }
+    const restored: AuthResponse = await fetch(`${baseUrl}/api/core/auth/me`, { headers }).then(r => r.json())
+    assert.equal(restored.user?.pic_user, url)
+    assert.equal((await fetch(baseUrl + url, { headers })).status, 200)
+  }
+  finally {
+    await prisma.user.update({ where: { id: userId }, data: { picture: url } })
+  }
   assert.equal((await fetch(`${baseUrl}${url}`)).status, 401)
   assert.equal((await fetch(`${baseUrl}${url}`, { headers: { authorization: `Bearer ${otherToken}` } })).status, 404)
-  const adoption: AuthResponse = await fetch(`${baseUrl}/api/auth/update-profile`, {
+  const adoption: AuthResponse = await fetch(`${baseUrl}/api/core/auth/update-profile`, {
     method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${otherToken}` }, body: JSON.stringify({ pic_user: url }),
   }).then(result => result.json())
   assert.equal(adoption.success, false)
@@ -158,7 +169,7 @@ test('reemplaza y elimina las fotos anteriores, luego restaura las iniciales', a
 
 test('limita también una subida enviada por fragmentos sin Content-Length', async () => {
   const response = await new Promise<AuthResponse>((resolveResponse, reject) => {
-    const request = httpRequest(`${baseUrl}/api/auth/avatar`, {
+    const request = httpRequest(`${baseUrl}/api/core/auth/avatar`, {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'multipart/form-data; boundary=test-photo-limit' },
     }, (result) => {
       let body = ''
@@ -184,7 +195,7 @@ test('quitar la foto mediante update-profile también limpia el archivo almacena
   assert.equal(photo.success, true, photo.message)
   const url = photo.user?.pic_user
   assert.ok(url)
-  const result: AuthResponse = await fetch(`${baseUrl}/api/auth/update-profile`, {
+  const result: AuthResponse = await fetch(`${baseUrl}/api/core/auth/update-profile`, {
     method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ pic_user: null }),
   }).then(response => response.json())
   assert.equal(result.success, true, result.message)

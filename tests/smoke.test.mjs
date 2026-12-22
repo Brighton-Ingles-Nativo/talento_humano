@@ -15,13 +15,13 @@ test('Nuxt renderiza la portada de autenticación sin errores', async () => {
 })
 
 test('la API de Nuxt responde', async () => {
-  const response = await fetch(`${baseUrl}/api/health`)
+  const response = await fetch(`${baseUrl}/api/system/health`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'ok' })
 })
 
 test('Prisma ejecuta una consulta real a PostgreSQL', async () => {
-  const response = await fetch(`${baseUrl}/api/health/database`)
+  const response = await fetch(`${baseUrl}/api/system/health/database`)
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'ok' })
 })

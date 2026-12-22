@@ -7,7 +7,7 @@ import { limaTime } from '#shared/utils/interviews'
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const url = `/api/performance/${props.companyId}` as const
+const url = `/api/rrhh/desempeno/${props.companyId}` as const
 const { data, refresh, error, status } = useFetch(url, { headers, server: false })
 type Catalog = NonNullable<typeof data.value>
 type Review = Catalog['reviews'][number]

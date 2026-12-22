@@ -7,7 +7,7 @@ import { priorities, type SurveyItem, type NoticeFile } from '#shared/utils/comm
 const props = defineProps<{ companyId: string, title: string, manage: boolean, survey: boolean }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const url = `/api/communications/${props.companyId}` as const
+const url = `/api/rrhh/comunicaciones/${props.companyId}` as const
 const kind = props.survey ? 'survey' : 'notice'
 const { data, refresh, status, error } = useFetch(url, {
   headers, server: false, query: { kind, view: props.manage ? 'manage' : 'mine' },

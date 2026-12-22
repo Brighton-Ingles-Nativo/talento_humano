@@ -18,7 +18,7 @@ type Opening = {
 type Board = { branches: Branch[], openings: Opening[] }
 const props = defineProps<{ companyId: string, preview?: Board }>()
 const { token } = useAuth()
-const endpoint = `/api/openings/${props.companyId}`
+const endpoint = `/api/rrhh/seleccion/openings/${props.companyId}`
 const headers = { authorization: `Bearer ${token.value}` }
 const { data, error, refresh } = useAsyncData<Board>(endpoint, () => props.preview
   ? Promise.resolve(props.preview)

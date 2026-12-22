@@ -5,7 +5,7 @@ import { toast } from 'vue-sonner'
 const props = defineProps<{ companyId: string, applicationId: string, name: string, position?: string }>()
 const { token } = useAuth()
 const headers = { authorization: `Bearer ${token.value}` }
-const endpoint = `/api/applications/${props.companyId}`
+const endpoint = `/api/rrhh/seleccion/applications/${props.companyId}`
 function fetchResume(id: string, signal?: AbortSignal) {
   return $fetch<Blob>(`${endpoint}/${id}/resume`, { headers, responseType: 'blob', signal })
 }

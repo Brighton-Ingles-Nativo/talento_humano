@@ -31,12 +31,12 @@ async function upload() {
   if (!file.value) return
   const body = new FormData()
   body.append('file', file.value)
-  const company = await save<Company>(`/api/companies/${props.company.id}/logo`, 'POST', body)
+  const company = await save<Company>(`/api/core/companies/${props.company.id}/logo`, 'POST', body)
   if (company) { clear(); emit('updated', company); toast.success('Logo actualizado.') }
 }
 
 async function remove() {
-  const company = await save<Company>(`/api/companies/${props.company.id}/logo`, 'DELETE')
+  const company = await save<Company>(`/api/core/companies/${props.company.id}/logo`, 'DELETE')
   if (company) { clear(); emit('updated', company); toast.success('Logo eliminado.') }
 }
 

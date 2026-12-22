@@ -78,7 +78,7 @@ function createAuthContext() {
     }
 
     try {
-      const response = await $fetch<AuthResponse>('/api/auth/me', {
+      const response = await $fetch<AuthResponse>('/api/core/auth/me', {
         headers: { authorization: `Bearer ${bearer}` },
       })
       if (token.value !== bearer || revision !== currentRevision) return false
@@ -109,7 +109,7 @@ function createAuthContext() {
 
   async function login(credentials: LoginRequest): Promise<AuthResponse> {
     const currentRevision = ++revision
-    const response = await send('/api/auth/login', 'POST', credentials)
+    const response = await send('/api/core/auth/login', 'POST', credentials)
     if (currentRevision !== revision) return { success: false, message: 'La sesión cambió durante la solicitud' }
     if (response.success) {
       if (!response.user || !response.token) return { success: false, message: 'Respuesta de autenticación inválida' }
@@ -122,7 +122,7 @@ function createAuthContext() {
   }
 
   function register(data: RegisterRequest): Promise<AuthResponse> {
-    return send('/api/auth/register', 'POST', data)
+    return send('/api/core/auth/register', 'POST', data)
   }
 
   async function logout(): Promise<AuthResponse> {
@@ -130,7 +130,7 @@ function createAuthContext() {
     clearSession()
     initialized.value = true
     return bearer
-      ? send('/api/auth/logout', 'POST', undefined, bearer)
+      ? send('/api/core/auth/logout', 'POST', undefined, bearer)
       : { success: true, message: 'Logout exitoso' }
   }
 
@@ -138,7 +138,7 @@ function createAuthContext() {
     const bearer = token.value
     const currentRevision = revision
     if (!bearer) return { success: false, message: 'Token de autorización requerido' }
-    const response = await send('/api/auth/update-profile', 'PUT', data, bearer)
+    const response = await send('/api/core/auth/update-profile', 'PUT', data, bearer)
     if (response.success && response.user && token.value === bearer && revision === currentRevision) {
       user.value = response.user
     }
@@ -148,7 +148,7 @@ function createAuthContext() {
   function changePassword(data: ChangePasswordRequest): Promise<AuthResponse> {
     const bearer = token.value
     return bearer
-      ? send('/api/auth/change-password', 'PUT', data, bearer)
+      ? send('/api/core/auth/change-password', 'PUT', data, bearer)
       : Promise.resolve({ success: false, message: 'Token de autorización requerido' })
   }
 
@@ -158,7 +158,7 @@ function createAuthContext() {
     if (!bearer) return { success: false, message: 'Token de autorización requerido' }
     const form = file ? new FormData() : undefined
     if (file && form) form.append('file', file)
-    const response = await send('/api/auth/avatar', file ? 'POST' : 'DELETE', form, bearer)
+    const response = await send('/api/core/auth/avatar', file ? 'POST' : 'DELETE', form, bearer)
     if (response.success && response.user && token.value === bearer && revision === currentRevision) {
       user.value = response.user
     }

@@ -8,7 +8,7 @@ import { soles } from '#shared/utils/payroll'
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/payroll/${props.companyId}/salaries` as const
+const endpoint = `/api/rrhh/planillas/payroll/${props.companyId}/salaries` as const
 const { data, error, refresh, status } = useFetch(endpoint, { headers, server: false })
 const date = ref(limaTime(new Date()).slice(0, 10))
 const search = ref('')

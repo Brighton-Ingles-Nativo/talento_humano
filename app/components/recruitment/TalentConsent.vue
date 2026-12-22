@@ -10,7 +10,7 @@ async function change() {
   if (busy.value) return
   busy.value = true
   try {
-    await $fetch(`/api/applications/${props.companyId}/${props.applicationId}/talent`, {
+    await $fetch(`/api/rrhh/seleccion/applications/${props.companyId}/${props.applicationId}/talent`, {
       method: 'PATCH', headers: { authorization: `Bearer ${token.value}` }, body: { authorized: !props.authorized },
     })
     toast.success(props.authorized ? 'Autorización retirada' : 'Autorización registrada')

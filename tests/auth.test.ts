@@ -13,7 +13,7 @@ const createdUsers = new Set<string>()
 const password = 'Prisma-auth-test#2026'
 
 async function request(path: string, method = 'GET', body?: unknown, token?: string): Promise<AuthResponse> {
-  const response = await fetch(`${baseUrl}/api/auth/${path}`, {
+  const response = await fetch(`${baseUrl}/api/core/auth/${path}`, {
     method,
     headers: {
       'content-type': 'application/json',

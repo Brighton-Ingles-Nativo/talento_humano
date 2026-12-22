@@ -40,7 +40,7 @@ async function save(action: 'assign' | 'unassign') {
   if (busy.value) return
   busy.value = true
   try {
-    await $fetch(`/api/courses/${props.companyId}` as const, {
+    await $fetch(`/api/rrhh/capacitaciones/courses/${props.companyId}` as const, {
       method: 'POST',
       headers: { authorization: 'Bearer ' + token.value },
       body: {

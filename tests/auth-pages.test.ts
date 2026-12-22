@@ -25,7 +25,7 @@ function assertPublicLayout(html: string, path: string) {
 
 before(async () => {
   const username = `ssr_test_${randomUUID().replaceAll('-', '')}`
-  const registration: AuthResponse = await fetch(`${baseUrl}/api/auth/register`, {
+  const registration: AuthResponse = await fetch(`${baseUrl}/api/core/auth/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username, email: `${username}@example.test`, name: username, password: 'SSR-test#2026' }),
@@ -34,7 +34,7 @@ before(async () => {
   assert.ok(registration.user)
   user = registration.user
 
-  const login: AuthResponse = await fetch(`${baseUrl}/api/auth/login`, {
+  const login: AuthResponse = await fetch(`${baseUrl}/api/core/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username, password: 'SSR-test#2026' }),
@@ -110,7 +110,7 @@ test('las páginas públicas no montan la navegación interna con un token invá
 })
 
 test('al cerrar sesión se vuelve al acceso sin cabecera ni navegación privada', async () => {
-  const response: AuthResponse = await fetch(`${baseUrl}/api/auth/logout`, {
+  const response: AuthResponse = await fetch(`${baseUrl}/api/core/auth/logout`, {
     method: 'POST', headers: { authorization: `Bearer ${token}` },
   }).then(result => result.json())
   assert.equal(response.success, true, response.message)

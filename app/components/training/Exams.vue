@@ -13,7 +13,7 @@ const props = defineProps<{ companyId: string, mode: 'new' | 'bank' | 'list' | '
 } }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/courses/${props.companyId}/exams` as const
+const endpoint = `/api/rrhh/capacitaciones/courses/${props.companyId}/exams` as const
 const courseId = props.course.id
 const { data, error, refresh } = useFetch(endpoint, { headers, query: { courseId }, server: false })
 type Exam = NonNullable<typeof data.value>['exams'][number]

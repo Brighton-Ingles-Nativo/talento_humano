@@ -13,7 +13,7 @@ const form = reactive<CompanyInput>({
 })
 const { busy, errors, message, save } = useOrganizationRequest()
 const { token } = useAuth()
-const { state: rucState, message: rucMessage, loading: rucLoading, retry: retryRuc } = useCompanyRucLookup(form, (ruc, signal) => $fetch('/api/companies/lookup-ruc', {
+const { state: rucState, message: rucMessage, loading: rucLoading, retry: retryRuc } = useCompanyRucLookup(form, (ruc, signal) => $fetch('/api/core/companies/lookup-ruc', {
   query: { ruc }, headers: { authorization: `Bearer ${token.value}` }, signal, retry: 0,
 }))
 const rucFeedback = computed(() => errors.value.ruc || rucState.value === 'error' ? 'error' : rucState.value === 'success' ? 'success' : undefined)
@@ -30,7 +30,7 @@ async function submit() {
     document.getElementById(`company-${Object.keys(errors.value)[0]}`)?.focus()
     return
   }
-  const company = await save<Company>(props.company ? `/api/companies/${props.company.id}` : '/api/companies', props.company ? 'PUT' : 'POST', { ...form })
+  const company = await save<Company>(props.company ? `/api/core/companies/${props.company.id}` : '/api/core/companies', props.company ? 'PUT' : 'POST', { ...form })
   if (company) {
     toast.success(props.company ? 'Datos de la empresa actualizados.' : 'Empresa creada. Ya puedes registrar sus sedes.')
     emit('saved', company)

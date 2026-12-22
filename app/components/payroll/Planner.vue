@@ -6,7 +6,7 @@ import { duration, weekdays, type Schedule, type Shift } from '#shared/utils/sch
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const endpoint = `/api/schedules/${props.companyId}` as const
+const endpoint = `/api/rrhh/planillas/schedules/${props.companyId}` as const
 const { data, error, refresh, status } = useFetch(endpoint, { headers, server: false })
 const tab = ref('program')
 const busy = ref(false)

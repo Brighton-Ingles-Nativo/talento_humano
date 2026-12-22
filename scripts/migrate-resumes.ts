@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import pg from 'pg'
-import { resumeRelativePath } from '../server/utils/uploads'
-import { readResume, storeResume } from '../server/utils/resume-storage'
+import { resumeRelativePath } from '../server/core/storage/uploads'
+import { readResume, storeResume } from '../server/domains/rrhh/seleccion/services/resume-storage'
 
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
 await db.connect()

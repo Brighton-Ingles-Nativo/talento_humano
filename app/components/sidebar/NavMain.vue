@@ -26,9 +26,9 @@ const groups: { label: string, modules: MenuModule[] }[] = [
         items: [
           { title: 'Convocatorias', url: '/seleccion/convocatorias' },
           { title: 'Postulaciones', url: '/seleccion/postulaciones' },
-          { title: 'Banco de talentos', url: '/seleccion/banco-de-talentos' },
           { title: 'Contrataciones', url: '/seleccion/contrataciones' },
           { title: 'Expediente laboral', url: '/seleccion/expediente' },
+          { title: 'Banco de talentos', url: '/seleccion/banco-de-talentos' },
         ],
       },
       {

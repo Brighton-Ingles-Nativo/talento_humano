@@ -50,14 +50,14 @@ async function submit(event: Event) {
   message.value = ''
   try {
     if (props.companyId) {
-      await $fetch(`/api/applications/${props.companyId}/${job.value}/register`, {
+      await $fetch(`/api/rrhh/seleccion/applications/${props.companyId}/${job.value}/register`, {
         method: 'POST', headers: { authorization: `Bearer ${token.value}` }, body,
       })
       emit('saved', job.value)
       open.value = false
     }
     else {
-      await $fetch(`/api/jobs/${job.value}/apply`, { method: 'POST', body })
+      await $fetch(`/api/rrhh/seleccion/jobs/${job.value}/apply`, { method: 'POST', body })
       done.value = true
     }
   }

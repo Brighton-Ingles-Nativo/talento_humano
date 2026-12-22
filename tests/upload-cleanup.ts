@@ -1,6 +1,6 @@
 import { rmdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { uploadsDirectory } from '../server/utils/uploads'
+import { uploadsDirectory } from '../server/core/storage/uploads'
 
 export async function removeEmptyTestDirectory(...parts: string[]) {
   try {

@@ -19,7 +19,7 @@ async function activate() {
   }
   busy.value = true
   try {
-    await $fetch('/api/auth/activate', { method: 'POST', body: { token: token.value, password: password.value } })
+    await $fetch('/api/core/auth/activate', { method: 'POST', body: { token: token.value, password: password.value } })
     done.value = true
     await navigateTo('/activar', { replace: true })
   }

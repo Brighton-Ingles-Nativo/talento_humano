@@ -8,7 +8,7 @@ import { soles } from '#shared/utils/payroll'
 const props = defineProps<{ companyId: string }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const url = `/api/wellness/${props.companyId}` as const
+const url = `/api/rrhh/bienestar/${props.companyId}` as const
 const { data, refresh, error, status } = useFetch(url, { headers, server: false })
 type Activity = NonNullable<typeof data.value>['activities'][number]
 type Entry = Activity['entries'][number]

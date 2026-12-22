@@ -10,7 +10,7 @@ const props = defineProps<{ companyId: string }>()
 defineEmits<{ material: [file: { id: string, name: string, size: number }, show: boolean] }>()
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
-const url = `/api/courses/${props.companyId}` as const
+const url = `/api/rrhh/capacitaciones/courses/${props.companyId}` as const
 const { data, refresh, error } = useFetch(`${url}/mine` as const, { headers, server: false })
 const selected = ref('')
 const cards = computed(() => data.value?.map(en => {

@@ -8,7 +8,7 @@ const route = useRoute()
 const { token } = useAuth()
 const { refresh: refreshCompanies } = useCompanies()
 const id = String(route.params.id)
-const { data, error, status, refresh } = await useFetch<CompanyDetail>(`/api/companies/${id}`, {
+const { data, error, status, refresh } = await useFetch<CompanyDetail>(`/api/core/companies/${id}`, {
   key: `company:${id}`, headers: { authorization: `Bearer ${token.value}` },
 })
 if (error.value?.statusCode === 404) throw createError({ statusCode: 404, statusMessage: 'No se encontró la empresa.' })

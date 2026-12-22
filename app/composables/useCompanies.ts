@@ -3,7 +3,7 @@ import type { Company } from '#shared/types/company'
 export function useCompanies() {
   const { token, user } = useAuth()
   const selectedId = useCookie<string | null>('rh_company', { default: () => null, sameSite: 'lax', path: '/' })
-  const request = useFetch<Company[]>('/api/companies', {
+  const request = useFetch<Company[]>('/api/core/companies', {
     key: `companies:${user.value?.id ?? 'guest'}`,
     headers: { authorization: `Bearer ${token.value}` },
     default: () => [],

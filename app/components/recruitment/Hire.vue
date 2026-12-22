@@ -12,7 +12,7 @@ const props = defineProps<{
 const emit = defineEmits<{ hired: [] }>()
 const { token } = useAuth()
 const headers = { authorization: `Bearer ${token.value}` }
-const url = `/api/applications/${props.companyId}/${props.applicant.id}/hire` as const
+const url = `/api/rrhh/seleccion/applications/${props.companyId}/${props.applicant.id}/hire` as const
 const open = ref(false)
 const busy = ref(false)
 const ready = ref(false)
@@ -53,7 +53,7 @@ async function lookup() {
   lookupMessage.value = ''
   confirmed.value = false
   try {
-    const person = await $fetch(`/api/applications/${props.companyId}/${props.applicant.id}/lookup-dni`, {
+    const person = await $fetch(`/api/rrhh/seleccion/applications/${props.companyId}/${props.applicant.id}/lookup-dni`, {
       method: 'POST', headers, body: { dni: form.dni }, signal: controller.signal, timeout: 20000,
     })
     if (controller.signal.aborted) return

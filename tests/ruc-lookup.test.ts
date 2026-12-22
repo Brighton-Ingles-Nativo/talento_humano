@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { effectScope, reactive } from 'vue'
 import type { CompanyInput, CompanyRucData } from '../shared/types/company'
-import { RucService } from '../server/utils/ruc-search'
+import { RucService } from '../server/integrations/ruc/ruc-search'
 import { useCompanyRucLookup } from '../app/composables/useCompanyRucLookup'
 
 const xml = (content: string) => `<S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><buscarRucResponse><return>${content}</return></buscarRucResponse></S:Body></S:Envelope>`
