@@ -44,27 +44,50 @@ const groups: { label: string, modules: MenuModule[] }[] = [
           //{ title: 'Historial' },
         ],
       },
-      { title: 'Capacitación', icon: GraduationCapIcon, items: [
-        { title: 'Catálogo de cursos', url: '/capacitacion/cursos' },
-        { title: 'Evaluaciones', url: '/capacitacion/evaluaciones' },
-        { title: 'Seguimiento', url: '/capacitacion/seguimiento' },
-      ] },
-      { title: 'Evaluación de desempeño', icon: ClipboardCheckIcon, items: [
-        { title: 'Evaluaciones', url: '/desempeno' },
-      ] },
-      { title: 'Bienestar', icon: HeartHandshakeIcon, items: [{ title: 'Actividades', url: '/bienestar' }] },
-      { title: 'Comunicación interna', icon: ClipboardCheckIcon, items: [
-        { title: 'Encuestas de satisfacción', url: '/comunicacion/encuestas' },
-        { title: 'Comunicados', url: '/comunicacion/comunicados' },
-      ] },
+      { title: 'Capacitación', 
+        icon: GraduationCapIcon, 
+        items: [
+          { title: 'Catálogo de cursos', url: '/capacitacion/cursos' },
+          { title: 'Evaluaciones', url: '/capacitacion/evaluaciones' },
+          { title: 'Seguimiento', url: '/capacitacion/seguimiento' },
+        ] 
+      },
+      { title: 'Evaluación de desempeño', 
+        icon: ClipboardCheckIcon, 
+        items: [
+          { title: 'Evaluaciones', url: '/desempeno' },
+        ] 
+      },
+      { title: 'Bienestar', 
+        icon: HeartHandshakeIcon, 
+        items: [
+          { title: 'Actividades', url: '/bienestar' }
+        ] 
+      },
+      { title: 'Comunicación interna', 
+        icon: ClipboardCheckIcon, 
+        items: [
+          { title: 'Encuestas de satisfacción', url: '/comunicacion/encuestas' },
+          { title: 'Comunicados', url: '/comunicacion/comunicados' },
+        ] 
+      },
     ],
   },
-  { label: 'Gestión', modules: [{ title: 'Personal', icon: ContactIcon, items: [
-    { title: 'Mi información laboral', url: '/mi-informacion' },
-    { title: 'Mis cursos', url: '/mis-cursos' },
-    { title: 'Mis encuestas', url: '/mis-encuestas' },
-    { title: 'Mis comunicados', url: '/mis-comunicados' },
-  ] }] },
+  { 
+    label: 'Gestión', 
+    modules: [
+      {
+        title: 'Personal',
+        icon: ContactIcon,
+        items: [
+          { title: 'Mi información laboral', url: '/mi-informacion' },
+          { title: 'Mis cursos', url: '/mis-cursos' },
+          { title: 'Mis encuestas', url: '/mis-encuestas' },
+          { title: 'Mis comunicados', url: '/mis-comunicados' },
+        ]
+      }
+    ]
+  },
 ]
 
 const route = useRoute()
