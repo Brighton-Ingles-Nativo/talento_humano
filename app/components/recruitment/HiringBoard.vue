@@ -10,6 +10,7 @@ const { data, status, refresh, error } = useFetch(`/api/rrhh/seleccion/hiring/${
 const tab = ref('pending')
 const query = ref('')
 const branch = ref('all')
+const area = ref('all')
 const page = ref(1)
 const pageSize = 10
 const tabs = [
@@ -22,20 +23,26 @@ const groups = computed(() => ({
     .sort((a, b) => (b.contract?.createdAt ?? '').localeCompare(a.contract?.createdAt ?? '')),
 }))
 const sites = computed(() => [...new Map(data.value?.map(row => [row.job.branchId, row.job.branch]))])
+const areas = computed(() => [...new Set((data.value ?? [])
+  .filter(row => branch.value === 'all' || row.job.branchId === branch.value)
+  .map(row => row.job.area))].sort((a, b) => a.localeCompare(b, 'es')))
 const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 const filtered = computed(() => {
   const term = normalize(query.value.trim())
   const rows = tab.value === 'pending' ? groups.value.pending : groups.value.hired
   return rows.filter(row => (branch.value === 'all' || row.job.branchId === branch.value)
+    && (area.value === 'all' || row.job.area === area.value)
     && normalize([row.fullName, row.candidate.email, row.phone, row.job.title, row.job.area].join(' ')).includes(term))
 })
 const visible = computed(() => filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 const date = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'America/Lima' })
 const formatDay = (value: string) => value.split('-').reverse().join('/')
-watch([tab, query, branch], () => { page.value = 1 })
+watch(areas, names => { if (!names.includes(area.value)) area.value = 'all' })
+watch([tab, query, branch, area], () => { page.value = 1 })
 function clearFilters() {
   query.value = ''
   branch.value = 'all'
+  area.value = 'all'
 }
 async function reload() {
   await Promise.all([refresh(), refreshNuxtData('pending-hires')])
@@ -74,6 +81,14 @@ async function hired() {
             <UiSelectItem v-for="[id, name] in sites" :key="id" :value="id">{{ name }}</UiSelectItem>
           </UiSelectContent>
         </UiSelect>
+        <UiSelect v-model="area">
+          <UiSelectTrigger class="w-full sm:w-56" aria-label="Filtrar por área"><UiSelectValue /></UiSelectTrigger>
+          <UiSelectContent>
+            <UiSelectItem value="all">Todas las áreas</UiSelectItem>
+            <UiSelectItem v-for="name in areas" :key="name" :value="name">{{ name }}</UiSelectItem>
+          </UiSelectContent>
+        </UiSelect>
+        <UiButton v-if="query || branch !== 'all' || area !== 'all'" variant="ghost" @click="clearFilters">Limpiar filtros</UiButton>
       </div>
       <UiTabsContent v-for="item in tabs" :key="item.key" :value="item.key" class="min-w-0 space-y-4">
         <UiEmpty v-if="!filtered.length" class="border py-14">
@@ -82,9 +97,10 @@ async function hired() {
             <UiEmptyTitle>{{ groups[item.key].length ? 'Sin coincidencias' : tab === 'pending' ? 'No hay personas pendientes de contratación' : 'Aún no hay contrataciones' }}</UiEmptyTitle>
             <UiEmptyDescription v-if="!groups[item.key].length && tab === 'pending'">En Postulaciones, abre una ficha y pulsa «Pasar a contratación». La persona aparecerá aquí.</UiEmptyDescription>
           </UiEmptyHeader>
-          <UiButton v-if="groups[item.key].length" variant="outline" @click="clearFilters">Limpiar filtros</UiButton>
-          <UiButton v-else-if="tab === 'pending'" as-child><NuxtLink to="/seleccion/postulaciones">Ir a Postulaciones</NuxtLink></UiButton>
-          <UiButton v-else variant="outline" @click="tab = 'pending'">Ver pendientes</UiButton>
+          <template v-if="!groups[item.key].length">
+            <UiButton v-if="tab === 'pending'" as-child><NuxtLink to="/seleccion/postulaciones">Ir a Postulaciones</NuxtLink></UiButton>
+            <UiButton v-else variant="outline" @click="tab = 'pending'">Ver pendientes</UiButton>
+          </template>
         </UiEmpty>
         <template v-else>
           <div class="overflow-hidden rounded-xl border">

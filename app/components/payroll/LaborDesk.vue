@@ -3,15 +3,22 @@ import { DownloadIcon, RefreshCwIcon } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { limaTime } from '#shared/utils/interviews'
 
-const props = defineProps<{ companyId: string, section: 'boletas' | 'expediente' | 'personal' }>()
+const props = defineProps<{
+  companyId: string
+  section: 'boletas' | 'expediente' | 'personal'
+  contractId?: string
+  initialTab?: 'contratos' | 'vacaciones'
+}>()
+const emit = defineEmits<{ saved: [] }>()
+const embedded = props.section === 'expediente'
 const manage = props.section !== 'personal'
-const tab = ref(manage ? props.section === 'boletas' ? 'boletas' : 'contratos' : 'asistencia')
+const tab = ref(props.initialTab ?? (manage ? props.section === 'boletas' ? 'boletas' : 'contratos' : 'asistencia'))
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
 const url = `/api/rrhh/personal/labor/${props.companyId}` as const
-const contract = ref('')
+const contract = ref(props.contractId ?? '')
 const month = ref(limaTime(new Date()).slice(0, 7))
-const { data, refresh, status, error } = useFetch(url, { headers, server: false, query: { view: manage ? 'gestion' : 'personal', contract, month } })
+const { data, refresh, status, error } = useFetch(url, { headers, server: false, query: { view: embedded ? 'expediente' : manage ? 'gestion' : 'personal', contract, month } })
 const d = computed(() => data.value?.detail)
 const selected = computed(() => data.value?.contractId)
 const docs = computed(() => d.value?.documents.filter(f => f.kind === (tab.value === 'boletas' ? 'BOLETA' : 'CONTRATO')) ?? [])
@@ -51,6 +58,7 @@ async function save() {
   if (file.value) form.set('file', file.value)
   try {
     await $fetch(url, { method: 'POST', headers, body: form })
+    emit('saved')
     modal.value = ''
     await refresh()
     toast.success('Guardado')
@@ -74,12 +82,12 @@ const actions: Record<string, string> = { payslip: 'Publicar boleta', contract: 
 </script>
 <template>
   <div class="space-y-4">
-    <header class="flex flex-wrap items-center gap-2"><h1 class="mr-auto text-2xl font-semibold">{{ section === 'personal' ? 'Mi información laboral' : section === 'boletas' ? 'Boletas de pago' : 'Expediente laboral' }}</h1><UiButton size="icon" variant="outline" aria-label="Actualizar" @click="refresh()"><RefreshCwIcon /></UiButton></header>
+    <header v-if="!embedded" class="flex flex-wrap items-center gap-2"><h1 class="mr-auto text-2xl font-semibold">{{ section === 'personal' ? 'Mi información laboral' : 'Boletas de pago' }}</h1><UiButton size="icon" variant="outline" aria-label="Actualizar" @click="refresh()"><RefreshCwIcon /></UiButton></header>
     <p v-if="error" role="alert">{{ error.statusCode === 403 ? 'Se requiere acceso de RRHH para gestionar este expediente. El trabajador puede consultar Mi información laboral.' : 'No se pudo cargar la información.' }}</p>
     <UiSkeleton v-else-if="!data" class="h-36" />
     <UiEmpty v-else-if="!selected" class="border"><UiEmptyTitle>Sin contratos disponibles</UiEmptyTitle></UiEmpty>
     <template v-else-if="d">
-      <UiSelect :model-value="selected" @update:model-value="v => contract = String(v)">
+      <UiSelect v-if="!embedded" :model-value="selected" @update:model-value="v => contract = String(v)">
         <UiSelectTrigger class="w-full sm:max-w-xl" aria-label="Contrato"><UiSelectValue /></UiSelectTrigger>
         <UiSelectContent><UiSelectItem v-for="w in data.workers" :key="w.id" :value="w.id">{{ w.employee.fullName }} · {{ w.employee.dni }} · {{ w.position }} · {{ day(w.startDate) }}</UiSelectItem></UiSelectContent>
       </UiSelect>
