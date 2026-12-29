@@ -9,7 +9,7 @@ import { vacationDays } from '../policies/labor'
 import { checkPeriod } from '../../planillas/policies/period-lock'
 import { uploadsDirectory } from '../../../../core/storage/uploads'
 import { validDay } from '#shared/utils/schedules'
-import type { Timesheet } from '#shared/utils/tareo'
+import { includesPayment, lastPayment } from '../../planillas/policies/payslips'
 
 export async function saveLaborRecord(context: LaborContext, parts: MultiPartData[] | undefined) {
   const { user, manager, companyId, employeeId } = context
@@ -66,8 +66,8 @@ export async function saveLaborRecord(context: LaborContext, parts: MultiPartDat
       else {
         const periodId = action === 'payslip' ? examId(field('period')) : null
         if (periodId) {
-          const p = await tx.timesheetPeriod.findFirst({ where: { id: periodId, companyId, status: 'CERRADO' } })
-          if (!(p?.snapshot as unknown as Timesheet | null)?.rows?.some(r => r.id === contractId)) hrError('El trabajador debe figurar en el tareo cerrado del periodo.')
+          const p = await tx.timesheetPeriod.findFirst({ where: { id: periodId, companyId, status: 'CERRADO' }, select: { payEvents: lastPayment } })
+          if (!p || !includesPayment(p, contractId)) hrError('Cierra el periodo de pago con los importes confirmados para este trabajador.', 409)
         }
         await tx.laborDocument.create({ data: { id, contractId, periodId, title: hrText(field('title'), 180), kind: periodId ? 'BOLETA' : 'CONTRATO', path, digest } })
       }

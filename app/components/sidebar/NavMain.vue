@@ -85,7 +85,7 @@ const groups: { label: string, modules: MenuModule[] }[] = [
           { title: 'Mis encuestas', url: '/mis-encuestas' },
           { title: 'Mis comunicados', url: '/mis-comunicados' },
         ]
-      }
+      } 
     ]
   },
 ]

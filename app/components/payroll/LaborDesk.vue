@@ -16,12 +16,14 @@ const tab = ref(props.initialTab ?? (manage ? props.section === 'boletas' ? 'bol
 const { token } = useAuth()
 const headers = { authorization: 'Bearer ' + token.value }
 const url = `/api/rrhh/personal/labor/${props.companyId}` as const
-const contract = ref(props.contractId ?? '')
+const route = useRoute()
+const contract = ref(props.contractId ?? (props.section === 'boletas' && typeof route.query.contrato === 'string' ? route.query.contrato : ''))
+const focusedPeriod = props.section === 'boletas' && typeof route.query.periodo === 'string' ? route.query.periodo : ''
 const month = ref(limaTime(new Date()).slice(0, 7))
-const { data, refresh, status, error } = useFetch(url, { headers, server: false, query: { view: embedded ? 'expediente' : manage ? 'gestion' : 'personal', contract, month } })
+const { data, refresh, status, error } = useFetch(url, { headers, server: false, query: { view: embedded ? 'expediente' : manage ? 'gestion' : 'personal', contract, month, period: focusedPeriod } })
 const d = computed(() => data.value?.detail)
 const selected = computed(() => data.value?.contractId)
-const docs = computed(() => d.value?.documents.filter(f => f.kind === (tab.value === 'boletas' ? 'BOLETA' : 'CONTRATO')) ?? [])
+const docs = computed(() => d.value?.documents.filter(f => (!focusedPeriod || f.periodId === focusedPeriod) && f.kind === (tab.value === 'boletas' ? 'BOLETA' : 'CONTRATO')) ?? [])
 const modal = ref('')
 const title = ref('')
 const period = ref('')
@@ -45,7 +47,7 @@ function edit(action: string, doc = '') {
   end.value = ''
   reason.value = ''
   title.value = ''
-  period.value = ''
+  period.value = data.value?.periods.find(p => p.id === focusedPeriod)?.id ?? ''
   credit.value = d.value?.vacationCredit ?? 0
 }
 async function save() {
@@ -83,6 +85,10 @@ const actions: Record<string, string> = { payslip: 'Publicar boleta', contract: 
 <template>
   <div class="space-y-4">
     <header v-if="!embedded" class="flex flex-wrap items-center gap-2"><h1 class="mr-auto text-2xl font-semibold">{{ section === 'personal' ? 'Mi información laboral' : 'Boletas de pago' }}</h1><UiButton size="icon" variant="outline" aria-label="Actualizar" @click="refresh()"><RefreshCwIcon /></UiButton></header>
+    <div v-if="focusedPeriod" class="flex flex-wrap items-center gap-2">
+      <UiButton as-child variant="outline"><NuxtLink :to="{ path: '/planillas/periodos-de-pago', query: { periodo: focusedPeriod } }">Volver al periodo</NuxtLink></UiButton>
+      <UiButton as-child variant="ghost"><NuxtLink to="/planillas/boletas">Ver todas las boletas</NuxtLink></UiButton>
+    </div>
     <p v-if="error" role="alert">{{ error.statusCode === 403 ? 'Se requiere acceso de RRHH para gestionar este expediente. El trabajador puede consultar Mi información laboral.' : 'No se pudo cargar la información.' }}</p>
     <UiSkeleton v-else-if="!data" class="h-36" />
     <UiEmpty v-else-if="!selected" class="border"><UiEmptyTitle>Sin contratos disponibles</UiEmptyTitle></UiEmpty>
@@ -104,8 +110,11 @@ const actions: Record<string, string> = { payslip: 'Publicar boleta', contract: 
           <p v-if="!d.punches.length">Sin jornadas en este mes.</p>
         </UiTabsContent>
         <UiTabsContent v-for="kind in ['contratos','boletas']" :key="kind" :value="kind" class="space-y-3">
-          <UiButton v-if="manage" :disabled="status === 'pending'" @click="edit(kind === 'boletas' ? 'payslip' : 'contract')">{{ kind === 'boletas' ? 'Publicar boleta' : 'Agregar documento contractual' }}</UiButton>
-          <UiEmpty v-if="!docs.length" class="border"><UiEmptyTitle>Sin documentos publicados</UiEmptyTitle></UiEmpty>
+          <UiButton v-if="manage && (kind !== 'boletas' || data.periods.length)" :disabled="status === 'pending'" @click="edit(kind === 'boletas' ? 'payslip' : 'contract')">{{ kind === 'boletas' ? 'Publicar boleta' : 'Agregar documento contractual' }}</UiButton>
+          <UiEmpty v-if="!docs.length" class="border">
+            <UiEmptyTitle>Sin documentos publicados</UiEmptyTitle>
+            <UiEmptyDescription v-if="manage && kind === 'boletas' && !data.periods.length">Para publicar una boleta, confirma los importes y cierra el periodo de pago.</UiEmptyDescription>
+          </UiEmpty>
           <UiCard v-for="doc in docs" :key="doc.id" class="flex flex-row flex-wrap items-center gap-2 p-4">
             <div class="mr-auto"><strong>{{ doc.title }}</strong><p class="text-xs">{{ day(doc.createdAt) }} · {{ kind === 'boletas' ? doc.receivedAt ? 'Recibida el ' + limaTime(doc.receivedAt) : 'Pendiente de recepción' : doc.signedAt ? 'Copia firmada entregada el ' + limaTime(doc.signedAt) : 'Pendiente de firma' }}</p></div>
             <UiButton variant="outline" size="sm" @click="download(doc)"><DownloadIcon /> PDF</UiButton>
@@ -137,7 +146,7 @@ const actions: Record<string, string> = { payslip: 'Publicar boleta', contract: 
           <UiField v-if="modal === 'payslip'"><UiFieldLabel>Periodo de pago</UiFieldLabel>
             <UiSelect v-model="period"><UiSelectTrigger class="w-full"><UiSelectValue placeholder="Selecciona el periodo" /></UiSelectTrigger>
               <UiSelectContent><UiSelectItem v-for="p in data?.periods" :key="p.id" :value="p.id">{{ day(p.start) }} al {{ day(p.end) }}</UiSelectItem></UiSelectContent>
-            </UiSelect><UiFieldDescription v-if="!data?.periods.length">Se necesita un tareo cerrado para este contrato.</UiFieldDescription>
+            </UiSelect><UiFieldDescription v-if="!data?.periods.length">No hay periodos de pago cerrados con importes confirmados pendientes de publicación para este contrato.</UiFieldDescription>
           </UiField>
           <UiField v-if="modal === 'contract' || modal === 'payslip'"><UiFieldLabel for="title">Título</UiFieldLabel><UiInput id="title" v-model="title" required maxlength="180" /></UiField>
           <UiField v-if="['contract','sign','payslip'].includes(modal)"><UiFieldLabel for="pdf">Documento PDF · hasta 10 MB</UiFieldLabel><UiInput id="pdf" type="file" accept=".pdf" required @change="file = ($event.target as HTMLInputElement).files?.[0]" /></UiField>

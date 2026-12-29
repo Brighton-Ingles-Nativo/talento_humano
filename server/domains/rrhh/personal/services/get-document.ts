@@ -15,7 +15,7 @@ export async function getDocument(context: LaborContext, id: string, query: Reco
   if (!doc || !path) hrError('Documento no disponible.', 404)
   const file = await open(join(uploadsDirectory, path), 'r')
   try {
-    if (employeeId === doc.contract.employeeId && doc.kind === 'BOLETA' && !doc.receivedAt) {
+    if (!(manager && query.view === 'gestion') && employeeId === doc.contract.employeeId && doc.kind === 'BOLETA' && !doc.receivedAt) {
       await usePrisma().laborDocument.updateMany({ where: { id: doc.id, receivedAt: null }, data: { receivedAt: new Date() } })
     }
     return file

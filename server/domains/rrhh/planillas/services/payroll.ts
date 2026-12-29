@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Prisma } from '../../../../generated/prisma/client'
 import type { Timesheet } from '#shared/utils/tareo'
-import type { PayRow } from '#shared/utils/payroll'
+import { cents, type PayRow } from '#shared/utils/payroll'
 import { isoDay, moveDay } from '#shared/utils/schedules'
 import { attendanceError } from '../validations/attendance'
 
@@ -36,9 +36,10 @@ export async function payment(db: Prisma.TransactionClient, companyId: string, i
   const latest = period.payEvents[0]
   const version = latest?.version ?? 0
   const events = period.payEvents.map(e => ({ status: e.status, author: e.author.name, date: e.createdAt.toISOString(), reason: e.reason }))
+  const saved = latest ? await db.payPeriodEvent.findUniqueOrThrow({ where: { periodId_version: { periodId: id, version } }, select: { snapshot: true } }) : null
+  const previous = (saved?.snapshot ?? []) as unknown as PayRow[]
   if (latest?.status === 'CERRADO') {
-    const saved = await db.payPeriodEvent.findUniqueOrThrow({ where: { periodId_version: { periodId: id, version } }, select: { snapshot: true } })
-    return { id, version, events, status: latest.status, fingerprint: latest.fingerprint, rows: saved.snapshot as unknown as PayRow[], changed: false }
+    return { id, version, events, status: latest.status, fingerprint: latest.fingerprint, rows: previous, changed: false }
   }
   const report = period.snapshot as unknown as Timesheet
   const contracts = await db.employmentContract.findMany({
@@ -66,7 +67,19 @@ export async function payment(db: Prisma.TransactionClient, companyId: string, i
   }).sort((a, b) => a.name.localeCompare(b.name))
   const fingerprint = createHash('sha256').update(JSON.stringify([period.version, rows])).digest('hex')
   const changed = !!latest && latest.fingerprint !== fingerprint
-  return { id, version, events, status: changed ? 'ABIERTO' : latest?.status ?? 'DISPONIBLE', fingerprint, rows, changed }
+  const prior = new Map(previous.map(r => [r.id, r]))
+  const prepared: PayRow[] = rows.map((r) => {
+    const old = prior.get(r.id)
+    const salary = r.salaries[0]
+    const monthlyBase = period.frequency === 'Mensual' && r.salaries.length === 1 && salary?.from === start && salary.until === end
+      ? cents(salary.amount) : null
+    return {
+      ...r, ...(monthlyBase !== null && { monthlyBase }),
+      ...(old?.amounts && { amounts: old.amounts, note: old.note ?? '', confirmed: !!old.confirmed && !changed }),
+    }
+  })
+  const reviewed = latest?.status === 'REVISADO' && prepared.every(r => r.confirmed)
+  return { id, version, events, status: reviewed ? 'REVISADO' : 'ABIERTO', fingerprint, rows: prepared, changed }
 }
 
 export function payrollConflict(error: unknown): never {

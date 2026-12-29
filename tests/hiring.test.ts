@@ -606,16 +606,20 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     const payData = async () => (await get(base + periods)).selected
     assert.equal((await fetch(base + salaries)).status, 401)
     assert.equal((await get(base + salaries)).length, 2)
-    const payAction = async (state: string, reason = '', expected = 200) => {
+    const payAction = async (state: string, action: string, extra: Record<string, unknown> = {}, expected = 200) => {
       const p = await payData()
       assert.equal(p.status, state)
-      const res = await post(periods, { id: p.id, status: p.status, version: p.version, fingerprint: p.fingerprint, reason }, token)
+      const res = await post(periods, { id: p.id, status: p.status, version: p.version, fingerprint: p.fingerprint, action, ...extra }, token)
       assert.equal(res.status, expected, (await res.text()).slice(0, 200))
     }
     assert.equal((await payData()).rows[0].salaries[0].amount, fields.monthlySalary)
     assert.equal((await payData()).rows[0].extra, 45)
-    await payAction('DISPONIBLE')
-    await payAction('ABIERTO')
+    const amounts = { base: '100.10', bonus: '5', commission: '20', overtime: '10.15', absence: '0', delay: '2', other: '3.05' }
+    const entry = { contract: contract.id, amounts }
+    await payAction('ABIERTO', 'review', {}, 409)
+    await payAction('ABIERTO', 'save', { ...entry, amounts: { ...amounts, delay: '-1' } }, 400)
+    await payAction('ABIERTO', 'save', { ...entry, amounts: { ...amounts, other: '500' } }, 400)
+    await payAction('ABIERTO', 'save', entry)
     const change = { id: contract.id, date: prior, version: 0, amount: '2600.55', reason: 'Prueba de vigencia' }
     assert.equal((await post(salaries, { ...change, date: '2026-12-11' }, token)).status, 400)
     assert.equal((await post(salaries, change, token)).status, 200)
@@ -626,16 +630,22 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       { from: '2026-12-12', until: '2026-12-12', amount: fields.monthlySalary },
       { from: prior, until: prior, amount: change.amount },
     ])
-    await payAction('ABIERTO')
-    await payAction('PROCESADO')
-    await payAction('REVISADO')
+    assert.equal(modified.rows[0].confirmed, false)
+    assert.equal(modified.rows[0].amounts.base, 10010)
+    for (const row of modified.rows) await payAction('ABIERTO', 'save', { contract: row.id, amounts })
+    const summary = await get(base + periods + '?summary=1')
+    assert.equal(summary.periods[0].net, 13020 * modified.rows.length)
+    await payAction('ABIERTO', 'review')
+    await payAction('REVISADO', 'save', entry, 409)
+    const reviewed = await payData()
+    await payAction('REVISADO', 'close')
     await act('REABRIR', 409, 'Tareo protegido')
     const increase = { ...change, amount: '2700', version: 1 }
     assert.equal((await post(salaries, increase, token)).status, 409)
     assert.equal((await post(salaries, { ...increase, date: fields.startDate }, token)).status, 200)
-    assert.deepEqual((await payData()).rows, modified.rows)
-    await payAction('CERRADO', '', 400)
-    await payAction('CERRADO', 'Revisión autorizada')
+    assert.deepEqual((await payData()).rows, reviewed.rows)
+    await payAction('CERRADO', 'reopen', {}, 400)
+    await payAction('CERRADO', 'reopen', { reason: 'Revisión autorizada' })
     const labor = base + '/api/rrhh/personal/labor/' + companyId
     const laborGet = (query: string, auth = employeeLogin.token) => fetch(labor + '?' + query, { headers: { authorization: 'Bearer ' + auth } })
     assert.equal((await laborGet('view=gestion')).status, 403)
@@ -643,12 +653,12 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
     assert.equal((await laborGet('contract=' + other.id)).status, 404)
     const oldRole = account.roleId
     await db.user.update({ where: { id: account.id }, data: { role: { connect: { name: 'admin' } } } })
-    const laborPost = async (action: string, fields: Record<string, string>, auth: string, pdf = false) => {
+    const laborPost = async (action: string, fields: Record<string, string>, auth: string, pdf = false, expected = 204) => {
       const body = new FormData()
       for (const [key, value] of Object.entries({ action, contract: contract.id, ...fields })) body.set(key, value)
       if (pdf) body.set('file', new Blob(['%PDF-1.4\n%%EOF'], { type: 'application/pdf' }), 'prueba.pdf')
       const response = await fetch(labor, { method: 'POST', headers: { authorization: 'Bearer ' + auth }, body })
-      assert.ok(response.ok, (await response.text()).slice(0, 250))
+      assert.equal(response.status, expected, (await response.text()).slice(0, 250))
     }
     try {
       const wellness = base + '/api/rrhh/bienestar/' + companyId
@@ -741,7 +751,21 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       const document = (await snapshot()).detail.documents[0]
       await laborPost('sign', { id: document.id, confirm: 'si' }, employeeLogin.token, true)
       assert.ok((await snapshot()).detail.documents[0].signedAt)
+      await laborPost('payslip', { title: 'Prematura', period: frozen.selected }, token, true, 409)
+      const board = () => get(labor + '/payslips?period=' + frozen.selected)
+      assert.equal((await fetch(labor + '/payslips', { headers: { authorization: 'Bearer ' + employeeLogin.token } })).status, 403)
+      assert.deepEqual((await board()).rows, [])
+      await payAction('ABIERTO', 'review')
+      await payAction('REVISADO', 'close')
+      const slip = async () => (await board()).rows.find((r: { id: string }) => r.id === contract.id)
+      assert.equal((await board()).selected.id, frozen.selected)
+      assert.equal((await slip()).totals.net, 13020)
+      assert.ok(!(await slip()).document)
+      const focused = async () => (await laborGet('view=gestion&contract=' + contract.id + '&period=' + frozen.selected, token)).json()
+      assert.equal((await focused()).periods[0].id, frozen.selected)
       await laborPost('payslip', { title: 'Boleta temporal', period: frozen.selected }, token, true)
+      assert.deepEqual((await focused()).periods, [])
+      await payAction('CERRADO', 'reopen', { reason: 'Con boleta' }, 409)
       const signed = await records()
       assert.equal(signed.unsigned, 0)
       assert.equal(signed.documents, 1)
@@ -750,9 +774,14 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       assert.equal(detail.detail.documents.length, 1)
       assert.equal(detail.detail.documents[0].id, document.id)
       const payslip = (await snapshot()).detail.documents.find((d: { kind: string }) => d.kind === 'BOLETA')
+      assert.equal((await slip()).document.id, payslip.id)
+      const preview = await fetch(labor + '/documents/' + payslip.id + '?view=gestion', { headers: { authorization: 'Bearer ' + token } })
+      assert.ok((await preview.text()).startsWith('%PDF'))
+      assert.equal((await slip()).document.receivedAt, null)
       const received = await fetch(labor + '/documents/' + payslip.id, { headers: { authorization: 'Bearer ' + employeeLogin.token } })
       assert.equal(received.status, 200)
       assert.ok((await received.text()).startsWith('%PDF'))
+      assert.ok((await slip()).document.receivedAt)
       assert.ok((await snapshot()).detail.documents.find((d: { id: string }) => d.id === payslip.id).receivedAt)
       assert.ok((await snapshot()).detail.punches.length)
     }
@@ -768,6 +797,7 @@ test('contrata con cuenta nueva y existente sin duplicar plazas ni alterar crede
       await removeEmptyTestDirectory('company', companyId)
       await db.user.update({ where: { id: account.id }, data: { roleId: oldRole } })
     }
+    await payAction('CERRADO', 'reopen', { reason: 'Prueba sin boletas' })
     await act('REABRIR', 200, 'Corrección autorizada')
     assert.equal(await payData(), null)
     const pendingPay = await get(base + periods)
