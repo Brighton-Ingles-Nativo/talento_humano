@@ -131,6 +131,20 @@ function merge(blocks: Map<string, Block>) {
   query(sql.join('\n')+'\n')
 }
 
+// Una base importada por SQL puede tener tablas sin historial de Prisma.
+// Solo se crean objetos ausentes. No se inventan migraciones aplicadas.
+function completeSchema(sql: string, existing: Set<string>) {
+  const types = new Set(query("SELECT typname FROM pg_type WHERE typnamespace='public'::regnamespace;").trim().split(/\r?\n/))
+  const ddl = ['BEGIN;', "SET LOCAL lock_timeout = '10s';"]
+  const schema = sql.replace(/^COPY public\.[^\n]+\n[\s\S]*?^\\\.$/gm, '')
+  for (const [statement] of schema.matchAll(/^(?:CREATE TYPE|CREATE TABLE|ALTER TABLE ONLY|CREATE (?:UNIQUE )?INDEX) [\s\S]*?;$/gm)) {
+    const name = /(?:^CREATE TYPE |^CREATE TABLE |^ALTER TABLE ONLY | ON )public\."?(\w+)"?/.exec(statement)?.[1]
+    if (!name || name === '_prisma_migrations') continue
+    if (statement.startsWith('CREATE TYPE') ? !types.has(name) : !existing.has(name)) ddl.push(statement)
+  }
+  if (ddl.length > 2) query([...ddl,'COMMIT;'].join('\n'))
+}
+
 function restore() {
   connection()
   const sql = readFileSync(dumpFile,'utf8').replaceAll('\r\n','\n')
@@ -146,13 +160,21 @@ function restore() {
     if (!existsSync(target)) missing.push({ data, target })
     else if (!readFileSync(target).equals(data)) throw new Error('Existe un archivo local distinto en ' + path)
   }
-  const empty = query("SELECT NOT EXISTS (SELECT FROM pg_tables WHERE schemaname='public');").trim() === 't'
+  const existing = new Set(query("SELECT tablename FROM pg_tables WHERE schemaname='public';").trim().split(/\r?\n/))
+  const managed = existing.has('_prisma_migrations')
+    && query('SELECT EXISTS (SELECT FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL);').trim() === 't'
+  const empty = !existing.has('_prisma_migrations') && !existing.has('user_sessions')
+    && ![...blocks.keys()].some(name => existing.has(name))
   if (empty) {
     // El dump ya incluye las tablas, restricciones y el historial de migraciones.
     const clean = sql.replace(/^COPY public\.user_sessions [^\n]+\n[\s\S]*?^\\\.$/m, '')
     postgres(['-X','-w','-q','-1','-v','ON_ERROR_STOP=1','-f','-'], clean)
   }
-  deploy()
+  if (managed) deploy()
+  else if (!empty) {
+    console.log('Esquema sin historial de Prisma. Se conservarán las tablas existentes.')
+    completeSchema(sql, existing)
+  }
   for (const { data, target } of missing) {
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target,data,{ flag:'wx',mode:0o600 })

@@ -58,7 +58,7 @@ tests/smoke.test.mjs      # Comprobaciones de integración
 
 - Copia juntos `prisma/seed.sql` y `prisma/seed.ts`. El SQL contiene el esquema, los datos y los adjuntos de uploads. Está excluido de Git porque contiene información privada.
 - Configura `DATABASE_URL` para una base local de PostgreSQL 18 con esquema `public`. Ejecuta `pnpm db:seed` desde el proyecto. Si solo tienes los dos archivos, usa Node 24 y `node seed.ts` desde la carpeta de destino. Se requiere `psql` en PATH o el directorio indicado por `PG_BIN`.
-- En una base vacía, el seed restaura el esquema y los datos del SQL. En una existente, inserta registros faltantes por clave primaria. Los roles se identifican por nombre. Desde el proyecto también aplica migraciones pendientes. Los adjuntos se recuperan en `uploads` o `NUXT_UPLOADS_DIR`.
+- En una base vacía, el seed restaura el esquema y los datos del SQL. En una existente, inserta registros faltantes por clave primaria. Los roles se identifican por nombre. Si hay historial de Prisma, aplica las migraciones pendientes del proyecto. Si hay tablas sin historial, completa las tablas faltantes desde el SQL y conserva las existentes. No registra migraciones ficticias. Los adjuntos se recuperan en `uploads` o `NUXT_UPLOADS_DIR`.
 - `pnpm db:seed:update` también actualiza las filas coincidentes, incluidas credenciales y permisos. Conserva las filas adicionales. Usa este modo solo cuando deban prevalecer los valores del respaldo. Si un archivo existente tiene otro contenido, la carga se detiene.
 - El seed omite las sesiones. El SQL completo conserva todas las tablas. Usa el seed para recuperar también los archivos adjuntos.
 
