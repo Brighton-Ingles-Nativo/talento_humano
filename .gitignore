@@ -17,6 +17,7 @@ server/generated/prisma/
 .env.*
 !.env.example
 .local/
+/prisma/seed.sql
 
 # Logs and operating-system files
 *.log

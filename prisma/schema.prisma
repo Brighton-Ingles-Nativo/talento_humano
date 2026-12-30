@@ -20,6 +20,12 @@ model Role {
 }
 
 model User {
+  contacts BuyerContact[]
+  revisions ContractRevision[]
+  saleFiles SaleFile[]
+  sales PropertySale[]
+  saleContracts SaleContract[]
+  salePayments SalePayment[]
   salaryChanges    SalaryChange[]
   payEvents        PayPeriodEvent[]
   timesheetEvents  TimesheetEvent[]
@@ -70,6 +76,8 @@ model UserSession {
 }
 
 model Company {
+  lots PropertyLot[]
+  buyers SaleBuyer[]
   publications Publication[]
   activities WellnessActivity[]
   courses       Course[]
@@ -101,6 +109,131 @@ model Company {
   periods       TimesheetPeriod[]
 
   @@map("companies")
+}
+
+model PropertyLot {
+  contacts BuyerContact[]
+  sourceKey String?
+  inventoryStatus String @default("Disponible")
+  review Boolean @default(false)
+  coordinates String?
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  project String
+  stage String
+  block String
+  number String
+  area Decimal @db.Decimal(12,2)
+  price Decimal @db.Decimal(12,2)
+  sale PropertySale?
+  @@unique([companyId, project, stage, block, number])
+  @@unique([companyId, sourceKey])
+  @@map("property_lots")
+}
+
+model SaleBuyer {
+  contacts BuyerContact[]
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  document String
+  name String
+  phone String
+  sales PropertySale[]
+  @@unique([companyId, document])
+  @@map("sale_buyers")
+}
+
+model PropertySale {
+  files SaleFile[]
+  id String @id @default(uuid()) @db.Uuid
+  lotId String @unique @db.Uuid
+  lot PropertyLot @relation(fields: [lotId], references: [id])
+  buyerId String @db.Uuid
+  buyer SaleBuyer @relation(fields: [buyerId], references: [id])
+  advisorId String @db.Uuid
+  advisor User @relation(fields: [advisorId], references: [id])
+  total Decimal @db.Decimal(12,2)
+  initial Decimal @db.Decimal(12,2)
+  installments Int
+  months Int
+  firstDue DateTime? @db.Date
+  createdAt DateTime @default(now())
+  soldAt DateTime?
+  contract SaleContract?
+  payments SalePayment[]
+  @@map("property_sales")
+}
+
+model SaleContract {
+  revisions ContractRevision[]
+  saleId String @id @db.Uuid
+  sale PropertySale @relation(fields: [saleId], references: [id])
+  authorId String @db.Uuid
+  author User @relation(fields: [authorId], references: [id])
+  content String
+  status String
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  @@map("sale_contracts")
+}
+
+model BuyerContact {
+  id String @id @default(uuid()) @db.Uuid
+  buyerId String @db.Uuid
+  buyer SaleBuyer @relation(fields: [buyerId], references: [id])
+  advisorId String @db.Uuid
+  advisor User @relation(fields: [advisorId], references: [id])
+  lotId String? @db.Uuid
+  lot PropertyLot? @relation(fields: [lotId], references: [id])
+  project String
+  channel String
+  note String
+  nextDate DateTime? @db.Date
+  createdAt DateTime @default(now())
+  @@index([advisorId, buyerId])
+  @@map("buyer_contacts")
+}
+
+model ContractRevision {
+  saleId String @db.Uuid
+  contract SaleContract @relation(fields: [saleId], references: [saleId])
+  version Int
+  authorId String @db.Uuid
+  author User @relation(fields: [authorId], references: [id])
+  status String
+  content String
+  createdAt DateTime @default(now())
+  @@id([saleId, version])
+  @@map("contract_revisions")
+}
+
+model SaleFile {
+  id String @id @default(uuid()) @db.Uuid
+  saleId String @db.Uuid
+  sale PropertySale @relation(fields: [saleId], references: [id])
+  authorId String @db.Uuid
+  author User @relation(fields: [authorId], references: [id])
+  name String
+  createdAt DateTime @default(now())
+  @@index([saleId])
+  @@map("sale_files")
+}
+
+model SalePayment {
+  id String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  saleId String @db.Uuid
+  sale PropertySale @relation(fields: [saleId], references: [id])
+  authorId String @db.Uuid
+  author User @relation(fields: [authorId], references: [id])
+  amount Decimal @db.Decimal(12,2)
+  reference String
+  paidOn DateTime @db.Date
+  createdAt DateTime @default(now())
+  @@unique([companyId, reference])
+  @@map("sale_payments")
 }
 
 model Branch {

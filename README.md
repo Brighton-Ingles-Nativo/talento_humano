@@ -14,7 +14,6 @@ Proyecto de desarrollo inicializado directamente en esta carpeta con Nuxt 4, Typ
 pnpm install
 cp .env.example .env # Solo si todavía no existe .env.
 pnpm db:start
-pnpm db:deploy
 pnpm db:seed
 pnpm dev
 ```
@@ -54,6 +53,14 @@ tests/smoke.test.mjs      # Comprobaciones de integración
 ```
 
 ## Prisma y PostgreSQL
+
+### Respaldo local en un solo archivo
+
+- Copia juntos `prisma/seed.sql` y `prisma/seed.ts`. El SQL contiene el esquema, los datos y los adjuntos de uploads. Está excluido de Git porque contiene información privada.
+- Configura `DATABASE_URL` para una base local de PostgreSQL 18 con esquema `public`. Ejecuta `pnpm db:seed` desde el proyecto. Si solo tienes los dos archivos, usa Node 24 y `node seed.ts` desde la carpeta de destino. Se requiere `psql` en PATH o el directorio indicado por `PG_BIN`.
+- En una base vacía, el seed restaura el esquema y los datos del SQL. En una existente, inserta registros faltantes por clave primaria. Los roles se identifican por nombre. Desde el proyecto también aplica migraciones pendientes. Los adjuntos se recuperan en `uploads` o `NUXT_UPLOADS_DIR`.
+- `pnpm db:seed:update` también actualiza las filas coincidentes, incluidas credenciales y permisos. Conserva las filas adicionales. Usa este modo solo cuando deban prevalecer los valores del respaldo. Si un archivo existente tiene otro contenido, la carga se detiene.
+- El seed omite las sesiones. El SQL completo conserva todas las tablas. Usa el seed para recuperar también los archivos adjuntos.
 
 El esquema de autenticación contiene los modelos `User`, `Role` y `UserSession`, asociados a las tablas `users`, `roles` y `user_sessions`. La migración inicial se encuentra en `prisma/migrations`. El resto de los modelos de Recursos Humanos se definirá al implementar sus procesos.
 
@@ -98,7 +105,7 @@ En este entorno local ya se generó un secreto en `.env`. Nunca debe compartirse
 
 Las rutas protegidas reciben `Authorization: Bearer <token>`. Se conserva el contrato `success`, `message`, `user` y `token`, y las respuestas de validación actuales. Los datos públicos mantienen los nombres `pic_user`, `email_verified`, `role_id`, `created_at` y `updated_at`; las fechas se serializan como cadenas ISO. Nunca se devuelve la contraseña ni su hash.
 
-Usuarios y correos se normalizan a minúsculas. Las restricciones únicas de PostgreSQL también protegen los registros concurrentes. El registro público no acepta asignaciones de roles privilegiados. `pnpm db:seed` asegura los roles `user` y `admin` sin crear cuentas con contraseñas predeterminadas ni sobrescribir los permisos de roles existentes.
+Usuarios y correos se normalizan a minúsculas. Las restricciones únicas de PostgreSQL también protegen los registros concurrentes. El registro público no acepta asignaciones de roles privilegiados.
 
 Las sesiones guardan únicamente el hash SHA-256 del JWT y su vencimiento. Para autenticar una solicitud se comprueban la firma, el token asociado a la sesión, su vigencia y el estado activo del usuario. El cierre de sesión elimina solo la sesión indicada.
 

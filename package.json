@@ -25,6 +25,7 @@
     "db:uploads": "tsx scripts/migrate-uploads.ts",
     "db:deploy": "pnpm db:uploads && pnpm db:resumes && prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:update": "prisma db seed -- --update",
     "db:studio": "prisma studio",
     "db:start": "node scripts/postgres.mjs start",
     "db:stop": "node scripts/postgres.mjs stop",
